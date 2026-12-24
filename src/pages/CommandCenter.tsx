@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Sparkles, MessagesSquare, Users, Shield, Palette,
   Smartphone, Cloud, Loader2, UserCircle2, Settings,
-  LogOut, LogIn, ShieldCheck, Wifi, CloudCog, Code2, Monitor
+  LogOut, LogIn, ShieldCheck, Wifi, CloudCog, Code2, Monitor, Workflow
 } from 'lucide-react';
 import { sovereignBridge, type ExecutionHost } from '@/lib/sovereignBridge';
 import { WorkspaceChat } from '@/components/workspace/WorkspaceChat';
+import { WorkflowsStudio } from '@/components/workspace/WorkflowsStudio';
 import { BrowserSandbox } from '@/components/workspace/BrowserSandbox';
 import { AgentRosterMCP } from '@/components/workspace/AgentRosterMCP';
 import { SovereignMemoryLedger } from '@/components/workspace/SovereignMemoryLedger';
@@ -21,10 +22,11 @@ import { subscribeBus, isCloudBusLive, pullBusNow } from '@/lib/realtimeBus';
 import { PWAInstallButton } from '@/components/common/PWAInstallButton';
 import { isLightTheme } from '@/data/intake';
 
-type TabId = 'chat' | 'sandbox' | 'roster' | 'ledger' | 'canvas' | 'theme';
+type TabId = 'chat' | 'workflows' | 'sandbox' | 'roster' | 'ledger' | 'canvas' | 'theme';
 
 const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: 'chat', label: 'Desk', icon: MessagesSquare },
+  { id: 'workflows', label: 'Workflows', icon: Workflow },
   { id: 'sandbox', label: 'Browser Sandbox', icon: Monitor },
   { id: 'roster', label: 'Agent Studio', icon: Users },
   { id: 'ledger', label: 'Memory & Soul', icon: Shield },
@@ -345,6 +347,9 @@ export const CommandCenter: React.FC<{ onOpenRemote: () => void }> = ({ onOpenRe
             onOpenAgentRoster={() => setTab('roster')}
             onOpenBrowserSandbox={() => setTab('sandbox')}
           />
+        )}
+        {tab === 'workflows' && (
+          <WorkflowsStudio profile={profile} />
         )}
         {tab === 'sandbox' && (
           <BrowserSandbox profile={profile} />

@@ -11,6 +11,7 @@ import { registerInferenceRoutes } from './server/routes/inference.ts';
 import { registerBrowserRoutes } from './server/routes/browser.ts';
 import { registerTtsRoutes } from './server/routes/tts.ts';
 import { registerConnectorRoutes } from './server/routes/connectors.ts';
+import { registerWorkflowRoutes } from './server/routes/workflows.ts';
 import { attachLiveVoice } from './server/routes/liveVoice.ts';
 import { attachCompanionWebSocket } from './server/routes/companionWs.ts';
 
@@ -102,6 +103,7 @@ registerInferenceRoutes(app);
 registerBrowserRoutes(app);
 registerTtsRoutes(app);
 registerConnectorRoutes(app);
+registerWorkflowRoutes(app);
 
 // Local in-memory store for workflow execution logs (resilient fallback/cache)
 const localWorkflowExecutions = new Map<string, Array<Record<string, unknown>>>();

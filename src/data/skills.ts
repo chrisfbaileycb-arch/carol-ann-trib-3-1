@@ -10,7 +10,8 @@ export type SkillCategory =
   | 'household'
   | 'health'
   | 'finance'
-  | 'automation';
+  | 'automation'
+  | 'pacer-action';
 
 export interface SkillField {
   key: string;
@@ -47,6 +48,7 @@ export const SKILL_CATEGORIES: { id: SkillCategory; label: string; color: string
   { id: 'health', label: 'Health & Appointments', color: '#10B981' },
   { id: 'finance', label: 'Finance & Ledgers', color: '#3B82F6' },
   { id: 'automation', label: 'Automation & Mesh', color: '#22D3EE' },
+  { id: 'pacer-action', label: 'Action Pacer Skills', color: '#F43F5E', badge: 'PACER' },
 ];
 
 export const AGENT_SKILLS: AgentSkill[] = [
@@ -761,6 +763,170 @@ export const AGENT_SKILLS: AgentSkill[] = [
     version: '1.3.1',
     installedByDefault: false,
   },
+
+  // =========================================================================
+  // ACTION PACER SKILLS (CROSS-SERVICE OUTCOME WORKERS)
+  // =========================================================================
+  {
+    id: 'pacer-research-retrieval',
+    name: 'Pacer: Research & Information Retrieval',
+    category: 'pacer-action',
+    icon: 'Search',
+    summary: 'Gather, verify, and synthesize information across the web, Google Drive, Gmail threads, and connected knowledge bases.',
+    capabilities: [
+      'Cross-source web, Drive, and email retrieval',
+      'Structured trade-off briefs saved to the Pacer Cloud Computer',
+      'Automatic citation and confidence escalation when context is missing',
+    ],
+    directives: [
+      'Always verify facts across connected sources before drafting',
+      'Escalate to the operator if critical context is ambiguous',
+    ],
+    applicableAgents: ['chat', 'browser'],
+    fields: [
+      { key: 'sources', label: 'Permissioned Sources', placeholder: 'Web, Google Drive, Gmail', type: 'text' },
+    ],
+    mcpEndpoint: 'mcp://carol-ann.pacers/research-retrieval',
+    version: '1.0.0',
+    installedByDefault: true,
+  },
+  {
+    id: 'pacer-email-text-comms',
+    name: 'Pacer: Email, Text & Slack Communication',
+    category: 'pacer-action',
+    icon: 'Mail',
+    summary: 'Draft or send permissioned messages via Gmail, IMAP/SMTP email, Slack, and SMS with Draft-Only or Ask-Approval safeguards.',
+    capabilities: [
+      'Draft-only replies or approval-gated outbound sends',
+      'Respects per-Pacer voice, memory, and escalation policies',
+      'Automatically asks before hard-to-reverse external broadcasts',
+    ],
+    directives: [
+      'Default to Draft-Only or Ask-Approval for external communications',
+      'Never include payment card credentials in any email, text, or Slack message',
+    ],
+    applicableAgents: ['chat'],
+    fields: [
+      { key: 'channels', label: 'Permissioned Channels', placeholder: 'Gmail, Slack, SMS', type: 'text' },
+    ],
+    mcpEndpoint: 'mcp://carol-ann.pacers/email-text-comms',
+    version: '1.0.0',
+    installedByDefault: true,
+  },
+  {
+    id: 'pacer-phone-concierge',
+    name: 'Pacer: Outbound Phone & Vendor Calling',
+    category: 'pacer-action',
+    icon: 'PhoneCall',
+    summary: 'Call restaurants, hair salons, clinics, and local shops for real-time availability with zero payment access and mandatory Payment Handoff Gates.',
+    capabilities: [
+      'Drafts polite natural-language scripts for local businesses',
+      'Enforces zero Pacer payment access with card redaction',
+      'Pauses immediately at a Payment Handoff Gate when a card hold or deposit is requested',
+    ],
+    applicableAgents: ['chat'],
+    fields: [
+      { key: 'categories', label: 'Supported Venues', placeholder: 'Restaurants, Hair Salons, Spas, Services', type: 'text' },
+    ],
+    mcpEndpoint: 'mcp://carol-ann.pacers/phone-concierge',
+    version: '1.0.0',
+    installedByDefault: true,
+  },
+  {
+    id: 'pacer-schedule-calendar',
+    name: 'Pacer: Schedule & Calendar Management',
+    category: 'pacer-action',
+    icon: 'Calendar',
+    summary: 'Manage Google Calendar schedules, resolve conflicts, propose holds, and coordinate attendee windows.',
+    capabilities: [
+      'Multi-calendar availability & conflict resolution',
+      'Protects focus blocks and personal commitments',
+      'Asks before canceling or moving external meetings',
+    ],
+    applicableAgents: ['chat'],
+    fields: [
+      { key: 'calendar', label: 'Primary Calendar', placeholder: 'Google Calendar', type: 'text' },
+    ],
+    mcpEndpoint: 'mcp://carol-ann.pacers/schedule-calendar',
+    version: '1.0.0',
+    installedByDefault: true,
+  },
+  {
+    id: 'pacer-vendor-coordination',
+    name: 'Pacer: Vendor & Partner Coordination',
+    category: 'pacer-action',
+    icon: 'Handshake',
+    summary: 'Own vendor follow-ups end-to-end: request quotes, compare turnaround, coordinate delivery windows, and escalate decisions.',
+    capabilities: [
+      'Coordinates across email, phone, and Slack with permissioned scopes',
+      'Tracks quotes, warranties, and lead times in isolated workspace files',
+      'Escalates contract or pricing judgment calls to the user',
+    ],
+    applicableAgents: ['chat', 'browser'],
+    fields: [
+      { key: 'vendors', label: 'Active Vendors', placeholder: 'Local contractors, artisans, suppliers', type: 'text' },
+    ],
+    mcpEndpoint: 'mcp://carol-ann.pacers/vendor-coordination',
+    version: '1.0.0',
+    installedByDefault: true,
+  },
+  {
+    id: 'pacer-document-authoring',
+    name: 'Pacer: Document & Deliverable Creation',
+    category: 'pacer-action',
+    icon: 'FileText',
+    summary: 'Create polished documents, proposals, SOPs, and briefs across Google Drive and isolated Pacer Cloud Computer storage.',
+    capabilities: [
+      'Authors executive memos, proposals, and operational runbooks',
+      'Combines instructions, knowledge notes, and prior workflow artifacts',
+      'Stores versioned files inside the Pacer sandbox and Google Drive',
+    ],
+    applicableAgents: ['chat'],
+    fields: [
+      { key: 'destination', label: 'Storage Target', placeholder: 'Google Drive / Pacer Workspace', type: 'text' },
+    ],
+    mcpEndpoint: 'mcp://carol-ann.pacers/document-authoring',
+    version: '1.0.0',
+    installedByDefault: true,
+  },
+  {
+    id: 'pacer-record-updates',
+    name: 'Pacer: CRM, Forms & Record Updates',
+    category: 'pacer-action',
+    icon: 'Database',
+    summary: 'Update CRM records, process intake forms, and sync structured changes to connected internal tools with permissioned scopes.',
+    capabilities: [
+      'Updates CRM contacts, deal stages, and activity logs',
+      'Processes form submissions and internal tool records',
+      'Previews diffs and pauses for approval on hard-to-reverse mutations',
+    ],
+    applicableAgents: ['chat'],
+    fields: [
+      { key: 'system', label: 'Connected System', placeholder: 'CRM, Forms, Internal API', type: 'text' },
+    ],
+    mcpEndpoint: 'mcp://carol-ann.pacers/record-updates',
+    version: '1.0.0',
+    installedByDefault: true,
+  },
+  {
+    id: 'pacer-authorized-booking',
+    name: 'Pacer: Authorized Bookings & Purchases',
+    category: 'pacer-action',
+    icon: 'ShieldCheck',
+    summary: 'Prepare reservations, bookings, or vendor purchases end-to-end and route final payment through a mandatory Payment Handoff Approval Gate.',
+    capabilities: [
+      'Verifies availability, pricing, and cancellation terms before checkout',
+      'Never accesses stored cards autonomously',
+      'Triggers a mandatory Payment Handoff Approval Gate for human authorization',
+    ],
+    applicableAgents: ['chat', 'browser'],
+    fields: [
+      { key: 'policy', label: 'Authorization Rule', placeholder: 'Mandatory Human Payment Handoff Gate', type: 'text' },
+    ],
+    mcpEndpoint: 'mcp://carol-ann.pacers/authorized-booking',
+    version: '1.0.0',
+    installedByDefault: true,
+  },
 ];
 
 export interface AgentStack {
@@ -875,6 +1041,23 @@ export const AGENT_STACKS: AgentStack[] = [
     skillIds: ['quickbooks-ledger', 'calendar-mesh', 'home-ops', 'fullstack-scaffolding', 'api-design-rest'],
     author: 'Community',
     downloads: '18.2k',
+  },
+  {
+    id: 'stack-action-pacer-suite',
+    name: 'Action Pacer Full-Outcome Suite',
+    description: 'Complete AI worker skillset: research, Gmail/Slack/phone comms, calendar, vendor coordination, docs, CRM records, and authorized bookings.',
+    skillIds: [
+      'pacer-research-retrieval',
+      'pacer-email-text-comms',
+      'pacer-phone-concierge',
+      'pacer-schedule-calendar',
+      'pacer-vendor-coordination',
+      'pacer-document-authoring',
+      'pacer-record-updates',
+      'pacer-authorized-booking',
+    ],
+    author: 'Carol Ann Action Pacers',
+    downloads: '62.1k',
   },
 ];
 

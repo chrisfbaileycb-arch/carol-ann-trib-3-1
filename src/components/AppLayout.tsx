@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Monitor, Smartphone, Cloud, Sparkles, SlidersHorizontal, Shield, Bot, Palette, Code2 } from 'lucide-react';
+import { Monitor, Smartphone, Cloud, Sparkles, SlidersHorizontal, Shield, Bot, Palette, Code2, Workflow } from 'lucide-react';
 import { CarolProvider, useCarol } from '@/contexts/CarolContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAgentRouting } from '@/contexts/AgentRoutingContext';
@@ -255,7 +255,7 @@ const CarolShell: React.FC = () => {
                 handleOpenMainDashboard();
               }}
               className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold transition ${
-                currentPath === '/' && activeTab !== 'canvas'
+                currentPath === '/' && activeTab !== 'canvas' && activeTab !== 'workflows'
                   ? isLight
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'bg-white/20 text-white shadow-sm'
@@ -265,6 +265,23 @@ const CarolShell: React.FC = () => {
               }`}
             >
               <Monitor className="h-3 w-3" /> Workspace
+            </button>
+            <button
+              onClick={() => {
+                setActiveTab('workflows');
+                handleOpenMainDashboard();
+              }}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold transition ${
+                currentPath === '/' && activeTab === 'workflows'
+                  ? isLight
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'bg-white/20 text-white shadow-sm'
+                  : isLight
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <Workflow className="h-3 w-3" /> Workflows
             </button>
             <button
               onClick={() => {
