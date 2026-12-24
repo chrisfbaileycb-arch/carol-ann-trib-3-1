@@ -1,0 +1,73 @@
+/* The phone screen. Everything is scoped to .ph so the desktop theme is untouched. */
+.ph {
+  --bg: #fff; --ink: #2a0c1a; --soft: #6b4556; --mul: #6d1540; --on-mul: #fff;
+  --blush: #fbe1ea; --line: #f0d3de; --edge: #a86c84; --link: #6d1540; --gold: #ffe3a6; --bad: #a3122f;
+  position: fixed; inset: 0; height: 100dvh; display: flex; flex-direction: column;
+  max-width: 560px; margin: 0 auto; background: var(--bg); color: var(--ink); color-scheme: light;
+  font: 400 17px/1.45 'Atkinson Hyperlegible', Verdana, sans-serif;
+}
+.ph[data-size='large'] { font-size: 20px; }
+.ph[data-size='larger'] { font-size: 23px; }
+.ph[data-dark='true'] {
+  --bg: #1d0a13; --ink: #fbeaf0; --soft: #d5b0c0; --mul: #ffb3cc; --on-mul: #3a0a21;
+  --blush: #3a1526; --line: #4a2234; --edge: #a86c84; --link: #ffb3cc; --gold: #6b4a08; --bad: #ff9aa8;
+  color-scheme: dark;
+}
+.ph *, .ph *::before { box-sizing: border-box; }
+.ph h1, .ph h2, .ph h3, .ph p, .ph ul { margin: 0; padding: 0; font-family: inherit; letter-spacing: normal; color: inherit; }
+.ph h1 { font-size: 1.65em; line-height: 1.15; font-weight: 700; outline: none; }
+.ph h2 { font-size: 1.12em; font-weight: 700; margin: 1.5em 0 .3em; }
+.ph button, .ph a, .ph input, .ph textarea, .ph select { font: inherit; color: inherit; }
+.ph button, .ph .btn { min-height: 48px; cursor: pointer; }
+.ph button:disabled { opacity: .55; cursor: default; }
+.ph :focus-visible { outline: 3px solid #f6b32c; outline-offset: 2px; }
+.ph h1:focus-visible { outline: none; }
+.ph-main { flex: 1; min-height: 0; overflow-y: auto; padding: max(22px, env(safe-area-inset-top)) 20px 20px; overscroll-behavior: contain; }
+.ph .mut { color: var(--soft); font-size: .94em; }
+.ph .bad { color: var(--bad); font-weight: 700; }
+.ph .card { background: var(--blush); border-radius: 18px; padding: 16px; margin-top: 14px; }
+.ph .btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.ph .pri, .ph .sec {
+  display: inline-flex; align-items: center; justify-content: center; border-radius: 13px;
+  padding: 9px 18px; font-weight: 700; text-align: center; text-decoration: none; border: 2px solid var(--mul);
+}
+.ph .pri { background: var(--mul); color: var(--on-mul); }
+.ph .sec { background: transparent; color: var(--link); }
+.ph .txt { color: var(--link); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; padding: 0 4px; margin-left: -4px; text-align: left; }
+.ph .row {
+  display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 11px 0;
+  border-bottom: 1px solid var(--line); text-align: left; text-decoration: none;
+}
+.ph .row > svg { width: 48px; height: 48px; flex: none; }
+.ph .row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ph .row b, .ph .row span { display: block; }
+.ph label.field { display: block; margin-top: 16px; font-weight: 700; }
+.ph .field input, .ph .field textarea, .ph .field select {
+  display: block; width: 100%; min-height: 50px; margin-top: 5px; padding: 10px 13px; font-weight: 400;
+  border: 1.5px solid var(--edge); border-radius: 13px;
+}
+/* bright.css sets input colors with !important; the phone has its own. */
+.ph.ph input, .ph.ph textarea { background: var(--bg) !important; color: var(--ink) !important; border-color: var(--edge) !important; }
+.ph.ph ::placeholder { color: var(--soft) !important; opacity: 1; }
+.ph .pick { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; border: 0; padding: 0; }
+.ph .pick button {
+  display: flex; align-items: center; gap: 7px; border: 1.5px solid var(--edge); border-radius: 99px; padding: 5px 16px;
+}
+.ph .pick button[aria-pressed='true'] { border-color: var(--mul); background: var(--blush); font-weight: 700; box-shadow: inset 0 0 0 1px var(--mul); }
+.ph .personas { position: relative; flex-wrap: nowrap; overflow-x: auto; padding: 3px 20px 8px 3px; margin-right: -20px; }
+.ph .personas button { flex: none; padding-left: 7px; }
+.ph .personas svg { width: 34px; height: 34px; }
+.ph .msg { padding: 11px 15px; border-radius: 17px; margin: 9px 0 0; width: fit-content; max-width: 88%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ph .me { background: var(--mul); color: var(--on-mul); margin-left: auto; }
+.ph .it { background: var(--blush); }
+.ph .tag { display: inline-block; background: var(--gold); border-radius: 7px; padding: 1px 9px; font-size: .88em; font-weight: 700; }
+.ph .shot { width: 100%; max-height: 46vh; object-fit: contain; border-radius: 16px; margin-top: 14px; background: var(--blush); }
+.ph .out { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ph .ph-note { margin: 0 14px 8px; padding: 10px 14px; border-radius: 13px; background: var(--ink); color: var(--bg); }
+.ph-ask { display: flex; gap: 9px; padding: 9px 14px; border-top: 1px solid var(--line); }
+.ph-ask input { flex: 1; min-width: 0; height: 52px; border: 1.5px solid var(--edge); border-radius: 15px; padding: 0 14px; }
+.ph-ask button { min-width: 78px; min-height: 52px; background: var(--mul); color: var(--on-mul); border-radius: 15px; font-weight: 700; padding: 0 12px; }
+.ph-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 2px 8px max(10px, env(safe-area-inset-bottom)); }
+.ph-tabs button { border-radius: 13px; color: var(--soft); text-align: center; }
+.ph-tabs [aria-current='page'] { color: var(--link); font-weight: 700; background: var(--blush); }
+.ph .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

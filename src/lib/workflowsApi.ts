@@ -1,6 +1,7 @@
 import { onAuthStateChanged } from 'firebase/auth';
 import { apiFetch } from './apiClient';
 import { auth } from './firebase';
+import type { PersonaId } from '@/data/personas';
 import type {
   BusinessCallCategory,
   BusinessPhoneCallRecord,
@@ -350,10 +351,11 @@ export async function sendDirectPacerMessage(
   pacerId: string,
   message: string,
   source: 'desktop' | 'phone' = 'desktop',
+  persona?: PersonaId,
 ): Promise<{ userMessage: PacerChatMessage; pacerReply: PacerChatMessage }> {
   return workflowRequest(`/api/workflows/pacers/${encodeURIComponent(pacerId)}/chat`, {
     method: 'POST',
-    body: JSON.stringify({ message, source }),
+    body: JSON.stringify({ message, source, persona }),
   });
 }
 

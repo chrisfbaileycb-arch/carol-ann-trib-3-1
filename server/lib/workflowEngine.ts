@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import type express from 'express';
 import { chromium } from 'playwright';
-import { getGenAI } from './inference.ts';
+import { CHAT_MODEL, getGenAI } from './inference.ts';
+import { personaById, type PersonaId } from '../../src/data/personas.ts';
 import { assertUrlSafe, createHostAllowCheck, SsrfError } from './ssrfGuard.ts';
 import {
   buildPaymentSafeTwiml,
@@ -115,6 +116,11 @@ const AGENT_PERSONAS: Record<string, { name: string; instructions: string }> = {
     name: 'Coach',
     instructions:
       'You are Coach, a focus and momentum strategist. Identify the single highest-leverage next move and eliminate noise.',
+  },
+  scout: {
+    name: 'Scout',
+    instructions:
+      'You are Scout. You help people choose between local, small and hand-picked options and the standard big-name one, and you always mention both sides fairly. Never invent a business, price, opening hour or review. If you have not checked something, say so and point the person to the Find tab.',
   },
 };
 
@@ -749,6 +755,13 @@ function getOrCreateStore(rawUserId: string): UserWorkflowStore {
         'pacer-email-text-comms',
         'pacer-document-authoring',
       ],
+    },
+    scout: {
+      ownedJob: 'Own finding places and products: compare local, small and hand-picked options with the standard one, and check public websites.',
+      knowledgeNotes: 'Never present an unchecked business, price or opening hour as fact. Always include a standard option.',
+      autonomyMode: 'draft_only',
+      planTier: 'starter',
+      skillIds: ['pacer-research-retrieval'],
     },
   };
 
@@ -3016,6 +3029,7 @@ export async function sendDirectPacerChat(
   pacerId: string,
   rawMessage: string,
   source: 'desktop' | 'phone' = 'desktop',
+  personaId?: PersonaId,
 ): Promise<{ userMessage: PacerChatMessage; pacerReply: PacerChatMessage } | null> {
   const store = getOrCreateStore(userId);
   const pacer = store.pacers.find((p) => p.id === pacerId || p.archetypeId === pacerId);
@@ -3087,6 +3101,10 @@ export async function sendDirectPacerChat(
       : 'No workflows assigned yet — ready for direct tasks or new workflow assignments.',
     recentRuns ? `Recent Runs:\n${recentRuns}` : '',
     `HARD SECURITY POLICY: You NEVER have access to payment cards, bank accounts, or autonomous charges. Always stage bookings/purchases behind a human Payment Handoff Approval Gate.`,
+    'This chat cannot place orders, make bookings, send messages or look things up live. Never say you have done any of those. Say what you suggest and what the person can do next.',
+    personaId
+      ? `Speaking style: ${personaById(personaId).style} This changes only how you sound, never the facts, your permissions or the security policy.`
+      : '',
     source === 'phone'
       ? `Keep your response crisp, natural, and voice-friendly (2–4 concise sentences) since the operator is talking to you from the Phone Remote.`
       : `Be proactive, clear, and action-oriented. Respond directly in first person as ${pacer.name}.`,
@@ -3097,11 +3115,12 @@ export async function sendDirectPacerChat(
   let replyText = '';
   const ai = getGenAI();
   if (ai) {
+    const input = `Direct conversation so far:\n${historyLines}\n\nReply directly to the operator's latest message as ${pacer.name}.`;
     try {
       const interaction = await ai.interactions.create({
         model: 'gemini-helium',
         system_instruction: systemInstruction,
-        input: `Direct conversation so far:\n${historyLines}\n\nReply directly to the operator's latest message as ${pacer.name}.`,
+        input,
         store: false,
       });
 
@@ -3110,9 +3129,27 @@ export async function sendDirectPacerChat(
         .map((o) => (o as { type: 'text'; text: string }).text)
         .join('\n')
         .trim();
-    } catch {
-      replyText = '';
+    } catch (err) {
+      console.error('[pacer chat] gemini-helium failed, trying the chat model:', err);
     }
+    if (!replyText) {
+      try {
+        const response = await ai.models.generateContent({
+          model: CHAT_MODEL,
+          contents: input,
+          config: { systemInstruction },
+        });
+        replyText = (response.text || '').trim();
+      } catch (err) {
+        console.error('[pacer chat] chat model failed:', err);
+      }
+    }
+  }
+
+  if (!replyText && source === 'phone') {
+    replyText = ai
+      ? "I couldn't think of an answer just now. Please try again in a minute."
+      : "I can't answer yet because the AI service isn't connected.";
   }
 
   if (!replyText) {

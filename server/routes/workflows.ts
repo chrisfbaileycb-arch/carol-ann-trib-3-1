@@ -1,3 +1,4 @@
+import { PERSONA_IDS } from '../../src/data/personas.ts';
 import express from 'express';
 import { z } from 'zod';
 import {
@@ -603,6 +604,7 @@ export function registerWorkflowRoutes(app: express.Application) {
       .object({
         message: z.string().min(1).max(4000),
         source: z.enum(['desktop', 'phone']).optional(),
+        persona: z.enum(PERSONA_IDS).optional(),
       })
       .safeParse(req.body);
     if (!parsed.success) {
@@ -614,6 +616,7 @@ export function registerWorkflowRoutes(app: express.Application) {
         req.params.id,
         parsed.data.message,
         parsed.data.source || 'desktop',
+        parsed.data.persona,
       );
       if (!result) return res.status(404).json({ error: 'Pacer not found' });
       return res.json({ ok: true, ...result });

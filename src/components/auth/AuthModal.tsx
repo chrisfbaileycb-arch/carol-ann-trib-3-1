@@ -5,7 +5,20 @@ import GoogleButton from '@/components/auth/GoogleButton';
 
 type Mode = 'signin' | 'signup' | 'forgot';
 
-export const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMode?: Mode }> = ({
+export const AUTH_ERRORS: [RegExp, string][] = [
+  [/invalid-credential|wrong-password|user-not-found/, "That email and password don't match. Please try again."],
+  [/email-already-in-use/, 'There is already an account with that email. Try signing in instead.'],
+  [/network-request-failed/, "I couldn't reach the sign-in service. Check your connection and try again."],
+  [/too-many-requests/, 'Too many tries. Please wait a few minutes and try again.'],
+  [/popup-closed-by-user|cancelled-popup-request/, 'Google sign-in was closed before it finished.'],
+];
+
+/** Firebase errors read like "Firebase: Error (auth/invalid-credential)". Say it plainly. */
+const plainAuthError = (message: string) =>
+  AUTH_ERRORS.find(([code]) => code.test(message))?.[1] ??
+  (/^Firebase:/.test(message) ? "Sign-in didn't work. Please try again." : message);
+
+const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMode?: Mode }> = ({
   open,
   onClose,
   initialMode = 'signin',
@@ -38,7 +51,7 @@ export const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMo
     setGoogleBusy(true);
     const res = await signInWithGoogle();
     setGoogleBusy(false);
-    if (res.error) setError(res.error);
+    if (res.error) setError(plainAuthError(res.error));
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -55,7 +68,7 @@ export const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMo
       const res = await requestPasswordReset(email);
       setBusy(false);
       if (res.error) {
-        setError(res.error);
+        setError(plainAuthError(res.error));
         return;
       }
       setNotice('Reset link sent. Open it on this device to set a new password.');
@@ -73,26 +86,26 @@ export const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMo
         : await signUp(email, password, { name, phone, smsOptIn });
     setBusy(false);
     if (res.error) {
-      setError(res.error);
+      setError(plainAuthError(res.error));
       return;
     }
-    setNotice(mode === 'signup' ? 'Account created. Your ledger is now private to you.' : 'Signed in.');
+    setNotice(mode === 'signup' ? 'Account created.' : 'Signed in.');
     window.setTimeout(onClose, 700);
   };
 
   const heading =
-    mode === 'signin' ? 'Welcome back' : mode === 'signup' ? 'Claim your ledger' : 'Reset your password';
+    mode === 'signin' ? 'Welcome back' : mode === 'signup' ? 'Create your account' : 'Reset your password';
   const sub =
     mode === 'signin'
-      ? 'Sign in to sync this canvas across devices.'
+      ? 'Sign in to talk with your pacers on any device.'
       : mode === 'signup'
-        ? 'Create an account so only you can read your archive.'
-        : 'We will email a secure link back to this workspace.';
+        ? 'Your chats and approvals stay in your own account.'
+        : 'We will email you a link to set a new password.';
 
   return (
     <div className="fixed inset-0 z-[70] grid place-items-center p-4">
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-md overflow-hidden rounded-2xl border border-white/12 bg-[#15161C] shadow-2xl">
+      <div className="relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-white/12 bg-[#15161C] shadow-2xl">
         <div className="flex items-start justify-between border-b border-white/8 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <span className="grid h-9 w-9 place-items-center rounded-xl m-gradient-bg">
@@ -100,10 +113,10 @@ export const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMo
             </span>
             <div>
               <p className="font-display text-lg font-semibold text-white">{heading}</p>
-              <p className="text-[11px] text-white/40">{sub}</p>
+              <p className="text-sm text-white/75">{sub}</p>
             </div>
           </div>
-          <button onClick={onClose} className="rounded-md p-1.5 text-white/40 transition hover:bg-white/8 hover:text-white">
+          <button onClick={onClose} className="rounded-md p-1.5 text-white/75 transition hover:bg-white/8 hover:text-white">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -114,17 +127,17 @@ export const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMo
               <GoogleButton onClick={handleGoogle} busy={googleBusy} />
               <div className="flex items-center gap-3 py-0.5">
                 <span className="h-px flex-1 bg-white/10" />
-                <span className="text-[10px] uppercase tracking-wider text-white/25">or use email</span>
+                <span className="text-sm uppercase tracking-wider text-white/75">or use email</span>
                 <span className="h-px flex-1 bg-white/10" />
               </div>
             </>
           )}
 
           {mode === 'signup' && (
-            <label className="block text-[10px] uppercase tracking-wider text-white/40">
+            <label className="block text-sm uppercase tracking-wider text-white/75">
               Name
               <div className="mt-1 flex items-center gap-2 rounded-xl border border-white/12 bg-black/30 px-3 py-2.5 focus-within:border-[var(--m-accent)]">
-                <User className="h-3.5 w-3.5 text-white/25" />
+                <User className="h-3.5 w-3.5 text-white/75" />
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -135,10 +148,10 @@ export const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMo
             </label>
           )}
 
-          <label className="block text-[10px] uppercase tracking-wider text-white/40">
+          <label className="block text-sm uppercase tracking-wider text-white/75">
             Email
             <div className="mt-1 flex items-center gap-2 rounded-xl border border-white/12 bg-black/30 px-3 py-2.5 focus-within:border-[var(--m-accent)]">
-              <Mail className="h-3.5 w-3.5 text-white/25" />
+              <Mail className="h-3.5 w-3.5 text-white/75" />
               <input
                 type="email"
                 value={email}
@@ -151,10 +164,10 @@ export const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMo
           </label>
 
           {mode !== 'forgot' && (
-            <label className="block text-[10px] uppercase tracking-wider text-white/40">
+            <label className="block text-sm uppercase tracking-wider text-white/75">
               Password
               <div className="mt-1 flex items-center gap-2 rounded-xl border border-white/12 bg-black/30 px-3 py-2.5 focus-within:border-[var(--m-accent)]">
-                <Lock className="h-3.5 w-3.5 text-white/25" />
+                <Lock className="h-3.5 w-3.5 text-white/75" />
                 <input
                   type="password"
                   value={password}
@@ -171,7 +184,7 @@ export const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMo
             <button
               type="button"
               onClick={() => swap('forgot')}
-              className="text-[11px] font-medium text-[var(--m-accent-soft)] underline-offset-2 transition hover:underline"
+              className="text-sm font-medium text-[var(--m-accent-soft)] underline-offset-2 transition hover:underline"
             >
               Forgot password?
             </button>
@@ -179,10 +192,10 @@ export const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMo
 
           {mode === 'signup' && (
             <>
-              <label className="block text-[10px] uppercase tracking-wider text-white/40">
+              <label className="block text-sm uppercase tracking-wider text-white/75">
                 Phone number (optional)
                 <div className="mt-1 flex items-center gap-2 rounded-xl border border-white/12 bg-black/30 px-3 py-2.5 focus-within:border-[var(--m-accent)]">
-                  <Phone className="h-3.5 w-3.5 text-white/25" />
+                  <Phone className="h-3.5 w-3.5 text-white/75" />
                   <input
                     type="tel"
                     value={phone}
@@ -192,7 +205,7 @@ export const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMo
                   />
                 </div>
               </label>
-              <label className="flex cursor-pointer items-start gap-2.5 text-[11px] leading-relaxed text-white/45">
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm leading-relaxed text-white/75">
                 <input
                   type="checkbox"
                   checked={smsOptIn}
@@ -204,8 +217,8 @@ export const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMo
             </>
           )}
 
-          {error && <p className="rounded-lg border border-rose-400/30 bg-rose-400/8 px-3 py-2 text-[11px] text-rose-300">{error}</p>}
-          {notice && <p className="rounded-lg border border-emerald-400/30 bg-emerald-400/8 px-3 py-2 text-[11px] text-emerald-300">{notice}</p>}
+          {error && <p className="rounded-lg border border-rose-400/30 bg-rose-400/8 px-3 py-2 text-sm text-rose-300">{error}</p>}
+          {notice && <p className="rounded-lg border border-emerald-400/30 bg-emerald-400/8 px-3 py-2 text-sm text-emerald-300">{notice}</p>}
 
           <button
             type="submit"
@@ -221,7 +234,7 @@ export const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMo
               <button
                 type="button"
                 onClick={() => swap('signin')}
-                className="flex items-center gap-1 text-[11px] text-white/45 underline-offset-2 transition hover:text-white hover:underline"
+                className="flex items-center gap-1 text-sm text-white/75 underline-offset-2 transition hover:text-white hover:underline"
               >
                 <ArrowLeft className="h-3 w-3" /> Back to sign in
               </button>
@@ -229,21 +242,17 @@ export const AuthModal: React.FC<{ open: boolean; onClose: () => void; initialMo
               <button
                 type="button"
                 onClick={() => swap(mode === 'signin' ? 'signup' : 'signin')}
-                className="text-[11px] text-white/45 underline-offset-2 transition hover:text-white hover:underline"
+                className="text-sm text-white/75 underline-offset-2 transition hover:text-white hover:underline"
               >
                 {mode === 'signin' ? 'No account yet? Create one' : 'Already have an account? Sign in'}
               </button>
             )}
-            <span className="flex items-center gap-1 text-[10px] text-emerald-300/70">
-              <ShieldCheck className="h-3 w-3" /> Row-level private
+            <span className="flex items-center gap-1 text-sm text-emerald-300/70">
+              <ShieldCheck className="h-3 w-3" /> Private to you
             </span>
           </div>
         </form>
 
-        <p className="border-t border-white/8 px-5 py-3 text-[10.5px] leading-relaxed text-white/30">
-          Carol stays local-first. Signing in only enables encrypted cloud sync — your journal, check-ins, and memory
-          ledger are readable by your account alone.
-        </p>
       </div>
     </div>
   );

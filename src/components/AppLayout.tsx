@@ -139,13 +139,18 @@ const CarolShell: React.FC = () => {
     }
   }, [profile.wallpaperCustomImage, profile.wallpaperPreset, activePreset, isLight]);
 
+  // The phone app has its own plain look and needs no intake first.
+  if (currentPath === '/remote') {
+    return <MobileRemote onBackToDesktop={handleOpenMainDashboard} />;
+  }
+
   // Route: /onboarding or un-onboarded initial visit
   if (!profile.onboarded || currentPath === '/onboarding') {
     return (
       <Onboarding
         onComplete={() => {
           updateProfile({ onboarded: true });
-          navigate('/');
+          navigate(isMobile && !preferDesktopOnMobile ? '/remote' : '/');
         }}
       />
     );
@@ -194,9 +199,7 @@ const CarolShell: React.FC = () => {
 
       {/* Active Route Surface Container */}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
-        {currentPath === '/remote' ? (
-          <MobileRemote onBackToDesktop={handleOpenMainDashboard} />
-        ) : currentPath === '/agent' ? (
+        {currentPath === '/agent' ? (
           <AgentPage />
         ) : currentPath === '/memory' ? (
           <MemoryPage />
