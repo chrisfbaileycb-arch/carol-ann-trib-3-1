@@ -14,7 +14,9 @@ vi.mock('../lib/firebaseAdmin.ts', () => ({
 }));
 vi.mock('playwright', () => ({ chromium: { launch: (...args: unknown[]) => launch(...args) } }));
 vi.mock('../lib/inference.ts', () => ({
+  CHAT_MODEL: 'chat-model',
   getGenAI: () => null,
+  readPhoto: vi.fn(),
   runAnchorChat: vi.fn().mockResolvedValue({ reply: 'hello' }),
 }));
 
@@ -46,6 +48,7 @@ afterEach(() => vi.unstubAllEnvs());
 describe('signed-out callers', () => {
   it.each([
     ['post', '/api/gemini/chat'],
+    ['post', '/api/photo/read'],
     ['post', '/api/workflow/execute'],
     ['post', '/api/workflow/copilot/step'],
     ['post', '/api/workflow/sweep'],

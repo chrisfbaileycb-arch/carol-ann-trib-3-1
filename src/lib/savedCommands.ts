@@ -105,7 +105,8 @@ export const saveCommand = async (
       groupName: newRow.groupName,
       position: newRow.position,
       schedule: '0 * * * *',
-      active: true,
+      // A shortcut is only a saved phrase. Active rows are run by the schedule sweep.
+      active: false,
       createdAt: newRow.createdAt,
     });
     return { row: newRow, error: null };

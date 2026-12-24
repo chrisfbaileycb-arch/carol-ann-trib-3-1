@@ -452,6 +452,7 @@ export const WORKFLOW_AGENT_OPTIONS = [
   { id: 'muse', name: 'Muse', role: 'Communications & Document Pacer', voiceName: 'Puck', emoji3dId: 'muse-palette' },
   { id: 'keeper', name: 'Keeper', role: 'Vendor, Schedule & Ops Pacer', voiceName: 'Charon', emoji3dId: 'keeper-shield' },
   { id: 'coach', name: 'Coach', role: 'Proactive Accountability Pacer', voiceName: 'Fenrir', emoji3dId: 'coach-bolt' },
+  { id: 'scout', name: 'Scout', role: 'Local Finds & Website Pacer', voiceName: 'Zephyr', emoji3dId: 'compass-scout' },
 ] as const;
 
 export const PACER_SERVICE_CONNECTIONS: PacerServiceDefinition[] = [

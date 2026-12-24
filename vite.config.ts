@@ -52,9 +52,9 @@ export default defineConfig(() => ({
         ],
         shortcuts: [
           {
-            name: 'Phone Co-Pilot Remote',
-            short_name: 'Co-Pilot',
-            description: 'Launch Executive Mic, Voice Speaker & Remote Controller',
+            name: 'Carol Ann on your phone',
+            short_name: 'Phone',
+            description: 'Today, pacers, find and tools',
             url: '/remote',
             icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
           },

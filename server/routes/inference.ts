@@ -1,6 +1,6 @@
 import type { Express } from 'express';
 import { requireFirebaseAuth, verifyAppCheck } from '../middleware/auth.ts';
-import { runAnchorChat } from '../lib/inference.ts';
+import { readPhoto, runAnchorChat } from '../lib/inference.ts';
 
 export function registerInferenceRoutes(app: Express) {
 // Conversational Inference Route (requires Firebase Authentication: it spends Gemini quota)
@@ -122,6 +122,23 @@ app.post('/api/agent/dispatch', requireFirebaseAuth, verifyAppCheck, async (req,
     return res.status(500).json({
       error: error instanceof Error ? error.message : 'Dispatch error',
     });
+  }
+});
+// Reads a photo taken on the phone (requires Firebase Authentication: it spends Gemini quota).
+// The photo is passed to the model and not stored.
+app.post('/api/photo/read', requireFirebaseAuth, verifyAppCheck, async (req, res) => {
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+=*)$/.exec(String(req.body?.image ?? ''));
+  if (!match) return res.status(400).json({ error: 'Please send a JPEG, PNG or WebP photo.' });
+  try {
+    const text = await readPhoto(match[1], match[2]);
+    if (text === null) {
+      return res.status(503).json({ error: "Photos can't be read yet because the AI service isn't connected." });
+    }
+    if (!text) return res.status(502).json({ error: "I couldn't read that photo. Try again with more light." });
+    return res.json({ text });
+  } catch (error) {
+    console.error('Error in /api/photo/read:', error);
+    return res.status(502).json({ error: "The photo couldn't be read just now. Please try again." });
   }
 });
 

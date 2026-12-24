@@ -50,7 +50,7 @@ test('canonical Pacer names, voices, and 3D emojis are consistent across Agents,
   const userId = `test-naming-${Date.now()}`;
   const state = getWorkspaceState(userId);
 
-  assert.equal(state.pacers.length, 5, 'Expected 5 default Pacers');
+  assert.equal(state.pacers.length, 6, 'Expected 6 default Pacers');
   assert.equal(state.routines.length, 8, 'Expected 8 starter workflows');
 
   // Verify Carol Ann matches across CORE_AGENT_PRESETS, WORKFLOW_AGENT_OPTIONS, and default Pacers
@@ -285,7 +285,7 @@ test('every individual Pacer (all 5 defaults + custom Pacer) can be directly com
   });
 
   const state = getWorkspaceState(userId);
-  assert.equal(state.pacers.length, 6, 'Expected 5 default Pacers + 1 custom Pacer');
+  assert.equal(state.pacers.length, 7, 'Expected 6 default Pacers + 1 custom Pacer');
 
   for (const pacer of state.pacers) {
     const result = await sendDirectPacerChat(
