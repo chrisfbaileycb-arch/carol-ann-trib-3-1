@@ -209,179 +209,181 @@ const CarolShell: React.FC = () => {
       </div>
 
       {/* Global Sovereign Status Bar — Semi-transparent Docked at Bottom */}
-      <footer
-        className={`shrink-0 z-30 flex h-8 border-t px-4 select-none items-center justify-between text-xs backdrop-blur-md transition-colors duration-300 overflow-x-auto ${
-          isLight
-            ? 'border-rose-200/50 bg-white/70 text-slate-700 shadow-sm'
-            : 'border-white/10 bg-zinc-950/75 text-white/90'
-        }`}
-      >
-        <div className="hidden lg:flex items-center gap-3">
-          <span
-            className={`flex items-center gap-1.5 text-[11px] font-semibold ${
-              isLight ? 'text-slate-800' : 'text-white/90'
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5 text-[var(--m-accent-soft)]" />
-            {profile.name ? `${profile.name}'s workspace` : 'Carol workspace'}
-          </span>
-          <span className={`h-3 w-px ${isLight ? 'bg-slate-300' : 'bg-white/15'}`} />
-          <span
-            className={`flex items-center gap-1.5 text-[11px] font-medium ${
-              isLight ? 'text-emerald-700' : 'text-emerald-300'
-            }`}
-          >
-            <Shield className="h-3.5 w-3.5 text-emerald-500" /> Sovereign On-Device Storage · {memories.length} memories on this device
-          </span>
-          <span className={`h-3 w-px ${isLight ? 'bg-slate-300' : 'bg-white/15'}`} />
-          <span
-            className={`text-[10.5px] font-mono ${
-              isLight ? 'text-slate-500' : 'text-white/40'
-            }`}
-          >
-            {activePreset.label} · {currentFont.name}
-          </span>
-        </div>
-
-        {/* Quick Route Switcher */}
-        <div
-          className={`flex items-center gap-1 rounded-full p-0.5 border mx-auto lg:mx-0 ${
+      {currentPath !== '/remote' && (
+        <footer
+          className={`shrink-0 z-30 flex h-8 border-t px-4 select-none items-center justify-between text-xs backdrop-blur-md transition-colors duration-300 overflow-x-auto ${
             isLight
-              ? 'bg-rose-50/80 border-rose-200/60'
-              : 'bg-white/[0.06] border-white/10'
+              ? 'border-rose-200/50 bg-white/70 text-slate-700 shadow-sm'
+              : 'border-white/10 bg-zinc-950/75 text-white/90'
           }`}
         >
-          <button
-            onClick={() => {
-              setActiveTab('chat');
-              handleOpenMainDashboard();
-            }}
-            className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold transition ${
-              currentPath === '/' && activeTab !== 'canvas' && activeTab !== 'workflows'
-                ? isLight
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'bg-white/20 text-white shadow-sm'
-                : isLight
-                ? 'text-slate-600 hover:text-slate-900'
-                : 'text-white/60 hover:text-white'
-            }`}
-          >
-            <Monitor className="h-3 w-3" /> Workspace
-          </button>
-          <button
-            onClick={() => {
-              setActiveTab('workflows');
-              handleOpenMainDashboard();
-            }}
-            className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold transition ${
-              currentPath === '/' && activeTab === 'workflows'
-                ? isLight
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'bg-white/20 text-white shadow-sm'
-                : isLight
-                ? 'text-slate-600 hover:text-slate-900'
-                : 'text-white/60 hover:text-white'
-            }`}
-          >
-            <Workflow className="h-3 w-3" /> Pacers
-          </button>
-          <button
-            onClick={() => {
-              setActiveTab('canvas');
-              handleOpenMainDashboard();
-            }}
-            className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold transition ${
-              currentPath === '/' && activeTab === 'canvas'
-                ? isLight
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'bg-white/20 text-white shadow-sm'
-                : isLight
-                ? 'text-slate-600 hover:text-slate-900'
-                : 'text-white/60 hover:text-white'
-            }`}
-          >
-            <Code2 className="h-3 w-3" /> Canvas
-          </button>
-          <button
-            onClick={() => navigate('/agent')}
-            className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition ${
-              currentPath === '/agent'
-                ? isLight
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'bg-white/20 text-white shadow-sm'
-                : isLight
-                ? 'text-slate-600 hover:text-slate-900'
-                : 'text-white/60 hover:text-white'
-            }`}
-          >
-            <Bot className="h-3 w-3" /> Agents
-          </button>
-          <button
-            onClick={() => navigate('/memory')}
-            className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition ${
-              currentPath === '/memory'
-                ? isLight
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'bg-white/20 text-white shadow-sm'
-                : isLight
-                ? 'text-slate-600 hover:text-slate-900'
-                : 'text-white/60 hover:text-white'
-            }`}
-          >
-            <Shield className="h-3 w-3" /> Memory
-          </button>
-          <button
-            onClick={handleOpenMobileRemote}
-            className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition ${
-              currentPath === '/remote'
-                ? isLight
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'bg-white/20 text-white shadow-sm'
-                : isLight
-                ? 'text-slate-600 hover:text-slate-900'
-                : 'text-white/60 hover:text-white'
-            }`}
-          >
-            <Smartphone className="h-3 w-3" /> Remote
-          </button>
-        </div>
+          <div className="hidden lg:flex items-center gap-3">
+            <span
+              className={`flex items-center gap-1.5 text-[11px] font-semibold ${
+                isLight ? 'text-slate-800' : 'text-white/90'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[var(--m-accent-soft)]" />
+              {profile.name ? `${profile.name}'s workspace` : 'Carol workspace'}
+            </span>
+            <span className={`h-3 w-px ${isLight ? 'bg-slate-300' : 'bg-white/15'}`} />
+            <span
+              className={`flex items-center gap-1.5 text-[11px] font-medium ${
+                isLight ? 'text-emerald-700' : 'text-emerald-300'
+              }`}
+            >
+              <Shield className="h-3.5 w-3.5 text-emerald-500" /> Sovereign On-Device Storage · {memories.length} memories on this device
+            </span>
+            <span className={`h-3 w-px ${isLight ? 'bg-slate-300' : 'bg-white/15'}`} />
+            <span
+              className={`text-[10.5px] font-mono ${
+                isLight ? 'text-slate-500' : 'text-white/40'
+              }`}
+            >
+              {activePreset.label} · {currentFont.name}
+            </span>
+          </div>
 
-        <div className="flex items-center gap-3">
-          <span
-            className={`flex items-center gap-1.5 text-[11px] font-medium ${
-              isLight ? 'text-slate-600' : 'text-white/65'
+          {/* Quick Route Switcher */}
+          <div
+            className={`flex items-center gap-1 rounded-full p-0.5 border mx-auto lg:mx-0 ${
+              isLight
+                ? 'bg-rose-50/80 border-rose-200/60'
+                : 'bg-white/[0.06] border-white/10'
             }`}
           >
-            {user ? `Cloud Account · ${user.email}` : 'Sovereign Web Instance'}
-          </span>
-          <span className={`h-3 w-px ${isLight ? 'bg-slate-300' : 'bg-white/15'}`} />
-          <button
-            onClick={() => navigate('/onboarding')}
-            className={`flex items-center gap-1.5 text-[11px] font-medium transition ${
-              isLight ? 'text-slate-600 hover:text-slate-900' : 'text-white/65 hover:text-white'
-            }`}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" /> Re-run intake
-          </button>
-          <span className={`h-3 w-px ${isLight ? 'bg-slate-300' : 'bg-white/15'}`} />
-          <button
-            onClick={() => navigate('/privacy')}
-            className={`text-[11px] font-medium transition ${
-              isLight ? 'text-slate-600 hover:text-slate-900' : 'text-white/65 hover:text-white'
-            }`}
-          >
-            Privacy
-          </button>
-          <button
-            onClick={() => navigate('/terms')}
-            className={`text-[11px] font-medium transition ${
-              isLight ? 'text-slate-600 hover:text-slate-900' : 'text-white/65 hover:text-white'
-            }`}
-          >
-            Terms
-          </button>
-        </div>
-      </footer>
+            <button
+              onClick={() => {
+                setActiveTab('chat');
+                handleOpenMainDashboard();
+              }}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold transition ${
+                currentPath === '/' && activeTab !== 'canvas' && activeTab !== 'workflows'
+                  ? isLight
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'bg-white/20 text-white shadow-sm'
+                  : isLight
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <Monitor className="h-3 w-3" /> Workspace
+            </button>
+            <button
+              onClick={() => {
+                setActiveTab('workflows');
+                handleOpenMainDashboard();
+              }}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold transition ${
+                currentPath === '/' && activeTab === 'workflows'
+                  ? isLight
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'bg-white/20 text-white shadow-sm'
+                  : isLight
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <Workflow className="h-3 w-3" /> Pacers
+            </button>
+            <button
+              onClick={() => {
+                setActiveTab('canvas');
+                handleOpenMainDashboard();
+              }}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold transition ${
+                currentPath === '/' && activeTab === 'canvas'
+                  ? isLight
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'bg-white/20 text-white shadow-sm'
+                  : isLight
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <Code2 className="h-3 w-3" /> Canvas
+            </button>
+            <button
+              onClick={() => navigate('/agent')}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition ${
+                currentPath === '/agent'
+                  ? isLight
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'bg-white/20 text-white shadow-sm'
+                  : isLight
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <Bot className="h-3 w-3" /> Agents
+            </button>
+            <button
+              onClick={() => navigate('/memory')}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition ${
+                currentPath === '/memory'
+                  ? isLight
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'bg-white/20 text-white shadow-sm'
+                  : isLight
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <Shield className="h-3 w-3" /> Memory
+            </button>
+            <button
+              onClick={handleOpenMobileRemote}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition ${
+                currentPath === '/remote'
+                  ? isLight
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'bg-white/20 text-white shadow-sm'
+                  : isLight
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <Smartphone className="h-3 w-3" /> Remote
+            </button>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <span
+              className={`flex items-center gap-1.5 text-[11px] font-medium ${
+                isLight ? 'text-slate-600' : 'text-white/65'
+              }`}
+            >
+              {user ? `Cloud Account · ${user.email}` : 'Sovereign Web Instance'}
+            </span>
+            <span className={`h-3 w-px ${isLight ? 'bg-slate-300' : 'bg-white/15'}`} />
+            <button
+              onClick={() => navigate('/onboarding')}
+              className={`flex items-center gap-1.5 text-[11px] font-medium transition ${
+                isLight ? 'text-slate-600 hover:text-slate-900' : 'text-white/65 hover:text-white'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" /> Re-run intake
+            </button>
+            <span className={`h-3 w-px ${isLight ? 'bg-slate-300' : 'bg-white/15'}`} />
+            <button
+              onClick={() => navigate('/privacy')}
+              className={`text-[11px] font-medium transition ${
+                isLight ? 'text-slate-600 hover:text-slate-900' : 'text-white/65 hover:text-white'
+              }`}
+            >
+              Privacy
+            </button>
+            <button
+              onClick={() => navigate('/terms')}
+              className={`text-[11px] font-medium transition ${
+                isLight ? 'text-slate-600 hover:text-slate-900' : 'text-white/65 hover:text-white'
+              }`}
+            >
+              Terms
+            </button>
+          </div>
+        </footer>
+      )}
     </div>
   );
 };
