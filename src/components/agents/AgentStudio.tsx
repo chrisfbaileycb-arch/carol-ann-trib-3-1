@@ -1,25 +1,21 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  Plus, Trash2, MessageSquare, ShieldCheck, Sparkles, Eraser, Save, Palette, Clock,
-  Search, X, Brain, Check, Code2
+  Plus, Trash2, MessageSquare, ShieldCheck, Sparkles, Save, Clock,
+  Search, X, Brain, Code2, Volume2
 } from 'lucide-react';
 import AgentAvatar from '@/components/agents/AgentAvatar';
+import { PersonaIdentityPicker } from '@/components/common/PersonaIdentityPicker';
 import {
-  AGENT_CATEGORIES, AGENT_DISCLAIMER, TONE_PRESETS, VOICE_OPTIONS, toneByKey,
+  AGENT_CATEGORIES, AGENT_DISCLAIMER, TONE_PRESETS, toneByKey,
   type AgentCategory,
 } from '@/data/agents';
 import {
   type AgentConfig, loadAgents, saveAgents, blankAgent, purgeAgent, clearMemory,
   loadMemory, addMemory, removeMemory, detectTimeZone, timeZoneLabel,
 } from '@/lib/agentStore';
+import { resolveAgentPersonaIdentity } from '@/lib/personaIdentity';
+import { speakAsPersona, useVoicePlayback } from '@/lib/voiceSpeaker';
 import { useAgentRouting } from '@/contexts/AgentRoutingContext';
-
-const SKIN_SWATCHES: [string, string][] = [
-  ['#F472B6', '#A855F7'], ['#38BDF8', '#818CF8'], ['#34D399', '#22D3EE'],
-  ['#F97316', '#EF4444'], ['#FBBF24', '#F472B6'], ['#A78BFA', '#6366F1'],
-  ['#06B6D4', '#3B82F6'], ['#10B981', '#059669'], ['#F59E0B', '#D97706'],
-];
-const PROPS = ['hat', 'cap', 'bow', 'halo', 'headset', 'glasses', 'visor'] as const;
 
 /** Agent Studio: build, style, tune and delete your own little agents. */
 const AgentStudio: React.FC<{
@@ -34,6 +30,7 @@ const AgentStudio: React.FC<{
   const [newMemoryNote, setNewMemoryNote] = useState('');
   const [memoryRev, setMemoryRev] = useState(0);
   const [flash, setFlash] = useState('');
+  const playback = useVoicePlayback();
 
   const persist = useCallback((next: AgentConfig[]) => {
     setAgents(next);
@@ -45,6 +42,19 @@ const AgentStudio: React.FC<{
   }, [agents, persist]);
 
   const editing = useMemo(() => agents.find((a) => a.id === editingId) ?? null, [agents, editingId]);
+  const editingIdentity = useMemo(
+    () =>
+      editing
+        ? resolveAgentPersonaIdentity({
+            id: editing.id,
+            name: editing.name,
+            category: editing.category,
+            emoji3dId: editing.emoji3dId,
+            voiceKey: editing.voiceKey,
+          })
+        : null,
+    [editing],
+  );
 
   const visible = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -205,6 +215,25 @@ const AgentStudio: React.FC<{
               const memCount = loadMemory(a.id).length;
               const vendor = (a as unknown as { vendor?: string }).vendor;
               const wis = (a as unknown as { wis?: number }).wis;
+              const identity = resolveAgentPersonaIdentity({
+                id: a.id,
+                name: a.name,
+                category: a.category,
+                emoji3dId: a.emoji3dId,
+                voiceKey: a.voiceKey,
+              });
+              const isCardSpeaking =
+                playback.speakerId === `studio-card:${a.id}` && playback.status !== 'idle';
+
+              const previewCardVoice = () => {
+                void speakAsPersona({
+                  speakerId: `studio-card:${a.id}`,
+                  text: `Hi, I am ${a.name || 'your agent'}. ${identity.voice.previewLine}`,
+                  voiceName: identity.voice.name,
+                  voiceStyle: identity.voice.stylePrompt,
+                  toggle: true,
+                });
+              };
 
               return (
                 <div
@@ -215,12 +244,20 @@ const AgentStudio: React.FC<{
                 >
                   <span
                     className="pointer-events-none absolute -right-6 -top-6 h-28 w-28 rounded-full opacity-20 blur-2xl"
-                    style={{ background: `linear-gradient(135deg, ${a.skin.body[0]}, ${a.skin.body[1]})` }}
+                    style={{ background: `linear-gradient(135deg, ${identity.emoji3d.palette[0]}, ${identity.emoji3d.palette[1]})` }}
                   />
 
                   <div>
                     <div className="flex items-start gap-3">
-                      <AgentAvatar skin={a.skin} size={54} active={a.disclaimerAccepted} />
+                      <AgentAvatar
+                        skin={a.skin}
+                        agentId={a.id}
+                        agentName={a.name}
+                        emoji3dId={identity.emoji3d.id}
+                        size={54}
+                        speaking={isCardSpeaking}
+                        onClick={previewCardVoice}
+                      />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-1">
                           <p className="truncate text-[13.5px] font-semibold text-white">{a.name || 'Unnamed agent'}</p>
@@ -242,7 +279,19 @@ const AgentStudio: React.FC<{
 
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[9.5px] text-white/50">{toneByKey(a.toneKey).label}</span>
-                      <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[9.5px] text-white/50">{VOICE_OPTIONS.find((v) => v.key === a.voiceKey)?.label}</span>
+                      <button
+                        type="button"
+                        onClick={previewCardVoice}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9.5px] transition ${
+                          isCardSpeaking
+                            ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                            : 'border-white/12 bg-white/[0.04] text-white/70 hover:bg-white/10'
+                        }`}
+                        title={`Hear ${a.name}'s ${identity.voice.name} voice`}
+                      >
+                        <Volume2 className="h-2.5 w-2.5" />
+                        {identity.voice.name} · {identity.voice.timbre}
+                      </button>
                       <span className="flex items-center gap-1 rounded-full border border-purple-400/20 bg-purple-400/10 px-2 py-0.5 text-[9.5px] text-purple-200">
                         <Brain className="h-2.5 w-2.5" /> {memCount} mem
                       </span>
@@ -300,7 +349,17 @@ const AgentStudio: React.FC<{
               <div className="space-y-3.5">
                 <div className="flex items-center justify-between border-b border-white/8 pb-3">
                   <div className="flex items-center gap-3">
-                    <AgentAvatar skin={editing.skin} size={50} />
+                    <AgentAvatar
+                      skin={editing.skin}
+                      agentId={editing.id}
+                      agentName={editing.name}
+                      emoji3dId={editingIdentity?.emoji3d.id}
+                      size={50}
+                      speaking={
+                        playback.speakerId === `preview:studio:${editing.id}` &&
+                        playback.status !== 'idle'
+                      }
+                    />
                     <div className="min-w-0">
                       <p className="text-[13px] font-semibold text-white">Tuning {editing.name}</p>
                       <p className="text-[10px] text-white/40">{editing.custom ? 'Custom agent' : 'Preset specialist (edits stay local)'}</p>
@@ -365,54 +424,19 @@ const AgentStudio: React.FC<{
                   />
                 </div>
 
-                {/* Gemini Voice */}
-                <div>
-                  <span className="text-[10px] uppercase tracking-[0.16em] text-white/40">Voice Timbre</span>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {VOICE_OPTIONS.map((v) => (
-                      <button
-                        key={v.key}
-                        onClick={() => patch(editing.id, { voiceKey: v.key })}
-                        className={`rounded-full border px-2.5 py-1 text-[10.5px] transition ${
-                          editing.voiceKey === v.key ? 'border-[var(--m-accent)]/60 bg-[var(--m-accent)]/20 text-white font-medium' : 'border-white/12 text-white/50 hover:text-white'
-                        }`}
-                      >
-                        {v.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Character visual props & colors */}
-                <div>
-                  <span className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.16em] text-white/40">
-                    <Palette className="h-3 w-3" /> Little Character Icon & Props
-                  </span>
-                  <div className="mt-1.5 flex flex-wrap gap-2">
-                    {SKIN_SWATCHES.map((s) => (
-                      <button
-                        key={s.join()}
-                        onClick={() => patch(editing.id, { skin: { ...editing.skin, body: s } })}
-                        className={`h-6 w-6 rounded-full border-2 transition ${editing.skin.body.join() === s.join() ? 'border-white scale-110' : 'border-white/20 hover:border-white/50'}`}
-                        style={{ background: `linear-gradient(135deg, ${s[0]}, ${s[1]})` }}
-                        aria-label="Character colour"
-                      />
-                    ))}
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {PROPS.map((p) => (
-                      <button
-                        key={p}
-                        onClick={() => patch(editing.id, { skin: { ...editing.skin, prop: p } })}
-                        className={`rounded-full border px-2 py-1 text-[10px] capitalize transition ${
-                          editing.skin.prop === p ? 'border-[var(--m-accent)]/60 bg-[var(--m-accent)]/15 text-white font-medium' : 'border-white/12 text-white/40 hover:text-white'
-                        }`}
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                {/* 3D Emoji & Gemini Voice Picker */}
+                {editingIdentity && (
+                  <PersonaIdentityPicker
+                    speakerId={`studio:${editing.id}`}
+                    personaName={editing.name || 'Custom Agent'}
+                    emoji3dId={editingIdentity.emoji3d.id}
+                    voiceName={editingIdentity.voice.name}
+                    onChangeEmoji3d={(emoji3dId) => patch(editing.id, { emoji3dId })}
+                    onChangeVoice={(voiceName) => patch(editing.id, { voiceKey: voiceName })}
+                    isLight={false}
+                    compact
+                  />
+                )}
 
                 {/* Workflow Memory Ledger Inspector */}
                 <div className="rounded-xl border border-purple-400/20 bg-purple-400/[0.04] p-3">

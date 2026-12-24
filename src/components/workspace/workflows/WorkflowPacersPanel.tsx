@@ -17,6 +17,10 @@ import {
   Globe,
   Loader2,
   Sliders,
+  Volume2,
+  Square,
+  Sparkles,
+  MessageSquare,
 } from 'lucide-react';
 import {
   WORKFLOW_AGENT_OPTIONS,
@@ -26,6 +30,13 @@ import {
   type PacerProfile,
   type WorkflowRoutine,
 } from '@/data/workflowTypes';
+import {
+  pickFreshPersonaDefaults,
+  resolvePacerPersonaIdentity,
+} from '@/lib/personaIdentity';
+import { speakAsPersona, useVoicePlayback } from '@/lib/voiceSpeaker';
+import { Emoji3DAvatar } from '@/components/common/Emoji3DAvatar';
+import { PersonaIdentityPicker } from '@/components/common/PersonaIdentityPicker';
 
 interface WorkflowPacersPanelProps {
   isLight: boolean;
@@ -39,17 +50,26 @@ interface WorkflowPacersPanelProps {
     autonomyMode?: PacerAutonomyMode;
     planTier?: PacerPlanTier;
     personaInstructions?: string;
+    voiceName?: string;
+    emoji3dId?: string;
     region?: CloudComputerRegion;
   }) => Promise<void>;
   onUpdatePacer: (
     id: string,
-    patch: { name?: string; role?: string; region?: CloudComputerRegion },
+    patch: {
+      name?: string;
+      role?: string;
+      region?: CloudComputerRegion;
+      voiceName?: string;
+      emoji3dId?: string;
+    },
   ) => Promise<void>;
   onControlComputer: (
     id: string,
     action: 'boot' | 'sleep' | 'restart' | 'reset_sandbox',
   ) => Promise<void>;
   onOpenPacerSkills?: (pacerId: string) => void;
+  onChatWithPacer?: (pacerId: string) => void;
 }
 
 const REGIONS: Array<{ id: CloudComputerRegion; label: string }> = [
@@ -68,6 +88,7 @@ export const WorkflowPacersPanel: React.FC<WorkflowPacersPanelProps> = ({
   onUpdatePacer,
   onControlComputer,
   onOpenPacerSkills,
+  onChatWithPacer,
 }) => {
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -78,14 +99,25 @@ export const WorkflowPacersPanel: React.FC<WorkflowPacersPanelProps> = ({
   const [newPlanTier, setNewPlanTier] = useState<PacerPlanTier>('pro');
   const [newRegion, setNewRegion] = useState<CloudComputerRegion>('us-east5');
   const [newInstructions, setNewInstructions] = useState('');
+  const freshNewDefaults = pickFreshPersonaDefaults(
+    pacers.map((p) => p.emoji3dId || '').filter(Boolean),
+    pacers.map((p) => p.voiceName || '').filter(Boolean),
+    'new-pacer',
+  );
+  const [newEmoji3dId, setNewEmoji3dId] = useState(freshNewDefaults.emoji3dId);
+  const [newVoiceName, setNewVoiceName] = useState(freshNewDefaults.voiceName);
   const [submitting, setSubmitting] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editRole, setEditRole] = useState('');
+  const [editEmoji3dId, setEditEmoji3dId] = useState('');
+  const [editVoiceName, setEditVoiceName] = useState('');
+  const [customizingIdentityId, setCustomizingIdentityId] = useState<string | null>(null);
 
   const [expandedConsoleId, setExpandedConsoleId] = useState<string | null>(null);
   const [busyActionKey, setBusyActionKey] = useState<string | null>(null);
+  const playback = useVoicePlayback();
 
   const cardCls = isLight
     ? 'rounded-xl border border-slate-200/85 bg-white/95 text-slate-900 shadow-xs'
@@ -108,12 +140,21 @@ export const WorkflowPacersPanel: React.FC<WorkflowPacersPanelProps> = ({
         autonomyMode: newAutonomy,
         planTier: newPlanTier,
         region: newRegion,
+        voiceName: newVoiceName,
+        emoji3dId: newEmoji3dId,
         personaInstructions: newInstructions.trim() || undefined,
       });
       setNewName('');
       setNewRole('');
       setNewOwnedJob('');
       setNewInstructions('');
+      const nextFresh = pickFreshPersonaDefaults(
+        [...pacers.map((p) => p.emoji3dId || ''), newEmoji3dId].filter(Boolean),
+        [...pacers.map((p) => p.voiceName || ''), newVoiceName].filter(Boolean),
+        `new-${pacers.length + 1}`,
+      );
+      setNewEmoji3dId(nextFresh.emoji3dId);
+      setNewVoiceName(nextFresh.voiceName);
       setCreating(false);
     } finally {
       setSubmitting(false);
@@ -140,6 +181,8 @@ export const WorkflowPacersPanel: React.FC<WorkflowPacersPanelProps> = ({
       await onUpdatePacer(pacerId, {
         name: editName.trim(),
         role: editRole.trim() || undefined,
+        emoji3dId: editEmoji3dId || undefined,
+        voiceName: editVoiceName || undefined,
       });
       setEditingId(null);
     } finally {
@@ -297,6 +340,16 @@ export const WorkflowPacersPanel: React.FC<WorkflowPacersPanelProps> = ({
             />
           </div>
 
+          <PersonaIdentityPicker
+            speakerId="create-new-pacer"
+            personaName={newName || 'New Pacer'}
+            emoji3dId={newEmoji3dId}
+            voiceName={newVoiceName}
+            isLight={isLight}
+            onChangeEmoji3d={setNewEmoji3dId}
+            onChangeVoice={setNewVoiceName}
+          />
+
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
@@ -326,7 +379,18 @@ export const WorkflowPacersPanel: React.FC<WorkflowPacersPanelProps> = ({
             (r) => r.pacerId === pacer.id || (!r.pacerId && r.botId === pacer.archetypeId),
           );
           const isEditing = editingId === pacer.id;
+          const isCustomizingIdentity = customizingIdentityId === pacer.id;
           const isExpanded = expandedConsoleId === pacer.id;
+          const identity = resolvePacerPersonaIdentity({
+            id: pacer.id,
+            agentId: pacer.archetypeId,
+            name: pacer.name,
+            emoji3dId: pacer.emoji3dId,
+            voiceName: pacer.voiceName,
+          });
+          const pacerSpeakerId = `pacer-card:${pacer.id}`;
+          const isSpeaking =
+            playback.speakerId === pacerSpeakerId && playback.status !== 'idle';
 
           const statusTone =
             vm.status === 'running'
@@ -335,68 +399,129 @@ export const WorkflowPacersPanel: React.FC<WorkflowPacersPanelProps> = ({
               ? 'text-slate-400'
               : 'text-sky-500';
 
+          const handleSpeakPacer = () => {
+            void speakAsPersona({
+              speakerId: pacerSpeakerId,
+              text: `Hi, I am ${pacer.name}, your ${pacer.role}. ${identity.voice.previewLine}`,
+              voiceName: identity.voice.name,
+              voiceStyle: pacer.voiceStyle || identity.voice.stylePrompt,
+              toggle: true,
+            });
+          };
+
           return (
             <div key={pacer.id} className={`${cardCls} p-5 flex flex-col justify-between gap-4`}>
               <div className="space-y-3.5">
-                {/* Identity Header */}
+                {/* Identity Header with Sculpted 3D Emoji & Voice */}
                 <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    {isEditing ? (
-                      <div className="space-y-2">
-                        <input
-                          type="text"
-                          value={editName}
-                          onChange={(e) => setEditName(e.target.value)}
-                          className={fieldCls}
-                          placeholder="Pacer name"
-                        />
-                        <input
-                          type="text"
-                          value={editRole}
-                          onChange={(e) => setEditRole(e.target.value)}
-                          className={fieldCls}
-                          placeholder="Role"
-                        />
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => void handleSaveEdit(pacer.id)}
-                            disabled={busyActionKey === `${pacer.id}:edit`}
-                            className="flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white"
-                          >
-                            <Check className="h-3 w-3" /> Save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingId(null)}
-                            className="flex items-center gap-1 rounded-md border border-slate-300/60 px-2.5 py-1 text-[11px]"
-                          >
-                            <X className="h-3 w-3" /> Cancel
-                          </button>
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <Emoji3DAvatar
+                      preset={identity.emoji3d}
+                      size={52}
+                      speaking={isSpeaking}
+                      active={vm.status === 'running'}
+                      onClick={handleSpeakPacer}
+                      title={`Click to hear ${pacer.name} (${identity.voice.name})`}
+                    />
+                    <div className="min-w-0 flex-1">
+                      {isEditing ? (
+                        <div className="space-y-2">
+                          <input
+                            type="text"
+                            value={editName}
+                            onChange={(e) => setEditName(e.target.value)}
+                            className={fieldCls}
+                            placeholder="Pacer name"
+                          />
+                          <input
+                            type="text"
+                            value={editRole}
+                            onChange={(e) => setEditRole(e.target.value)}
+                            className={fieldCls}
+                            placeholder="Role"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleSaveEdit(pacer.id)}
+                              disabled={busyActionKey === `${pacer.id}:edit`}
+                              className="flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white"
+                            >
+                              <Check className="h-3 w-3" /> Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingId(null)}
+                              className="flex items-center gap-1 rounded-md border border-slate-300/60 px-2.5 py-1 text-[11px]"
+                            >
+                              <X className="h-3 w-3" /> Cancel
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="flex items-center gap-2">
-                          <h3 className="text-sm font-semibold truncate">{pacer.name}</h3>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingId(pacer.id);
-                              setEditName(pacer.name);
-                              setEditRole(pacer.role);
-                            }}
-                            className="opacity-55 hover:opacity-100"
-                            title="Rename Pacer"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                        <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-white/55'}`}>
-                          {pacer.role}
-                        </p>
-                      </>
-                    )}
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-2">
+                            <h3 className="text-sm font-semibold truncate">{pacer.name}</h3>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingId(pacer.id);
+                                setEditName(pacer.name);
+                                setEditRole(pacer.role);
+                                setEditEmoji3dId(identity.emoji3d.id);
+                                setEditVoiceName(identity.voice.name);
+                              }}
+                              className="opacity-55 hover:opacity-100"
+                              title="Rename Pacer"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-white/55'}`}>
+                            {pacer.role}
+                          </p>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleSpeakPacer}
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition ${
+                                isSpeaking
+                                  ? 'border-amber-500 bg-amber-500 text-white'
+                                  : isLight
+                                    ? 'border-amber-200 bg-amber-50/80 text-amber-800 hover:bg-amber-100'
+                                    : 'border-amber-400/30 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                              }`}
+                              title={`Play ${pacer.name}'s ${identity.voice.name} voice`}
+                            >
+                              {isSpeaking ? (
+                                <Square className="h-2.5 w-2.5 fill-current" />
+                              ) : (
+                                <Volume2 className="h-3 w-3" />
+                              )}
+                              <span>
+                                {identity.voice.name} · {identity.voice.timbre}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCustomizingIdentityId(isCustomizingIdentity ? null : pacer.id)
+                              }
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition ${
+                                isCustomizingIdentity
+                                  ? 'border-[var(--m-accent)] bg-[var(--m-accent)]/15 text-[var(--m-accent)]'
+                                  : isLight
+                                    ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                                    : 'border-white/12 bg-white/[0.04] text-white/75 hover:bg-white/10'
+                              }`}
+                            >
+                              <Sparkles className="h-2.5 w-2.5" />
+                              <span>{isCustomizingIdentity ? 'Done' : 'Change 3D & Voice'}</span>
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
                   </div>
                   <div className="text-right shrink-0">
                     <span className={`text-[11px] font-mono font-semibold uppercase ${statusTone}`}>
@@ -407,6 +532,24 @@ export const WorkflowPacersPanel: React.FC<WorkflowPacersPanelProps> = ({
                     </p>
                   </div>
                 </div>
+
+                {/* Expandable 3D Emoji & Voice Persona Customizer */}
+                {isCustomizingIdentity && (
+                  <PersonaIdentityPicker
+                    speakerId={pacer.id}
+                    personaName={pacer.name}
+                    emoji3dId={identity.emoji3d.id}
+                    voiceName={identity.voice.name}
+                    isLight={isLight}
+                    compact
+                    onChangeEmoji3d={(nextEmoji) => {
+                      void onUpdatePacer(pacer.id, { emoji3dId: nextEmoji });
+                    }}
+                    onChangeVoice={(nextVoice) => {
+                      void onUpdatePacer(pacer.id, { voiceName: nextVoice });
+                    }}
+                  />
+                )}
 
                 {/* Dedicated Cloud Computer Spec Box */}
                 <div
@@ -516,15 +659,26 @@ export const WorkflowPacersPanel: React.FC<WorkflowPacersPanelProps> = ({
                       {Object.values(pacer.connections || {}).filter((v) => v !== 'off').length} connected services
                     </p>
                   </div>
-                  {onOpenPacerSkills && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenPacerSkills(pacer.id)}
-                      className="flex items-center gap-1 rounded-md border border-[var(--m-accent)]/40 bg-[var(--m-accent)]/10 px-2.5 py-1 text-[11px] font-semibold text-[var(--m-accent)] shrink-0 hover:bg-[var(--m-accent)]/15"
-                    >
-                      <Sliders className="h-3 w-3" /> Skills &amp; Permissions
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {onChatWithPacer && (
+                      <button
+                        type="button"
+                        onClick={() => onChatWithPacer(pacer.id)}
+                        className="flex items-center gap-1 rounded-md m-gradient-bg px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs transition hover:opacity-95"
+                      >
+                        <MessageSquare className="h-3 w-3" /> Direct Chat
+                      </button>
+                    )}
+                    {onOpenPacerSkills && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenPacerSkills(pacer.id)}
+                        className="flex items-center gap-1 rounded-md border border-[var(--m-accent)]/40 bg-[var(--m-accent)]/10 px-2.5 py-1 text-[11px] font-semibold text-[var(--m-accent)] shrink-0 hover:bg-[var(--m-accent)]/15"
+                      >
+                        <Sliders className="h-3 w-3" /> Skills &amp; Permissions
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Assigned Workflow Names */}
@@ -532,7 +686,11 @@ export const WorkflowPacersPanel: React.FC<WorkflowPacersPanelProps> = ({
                   <div className={`text-[11px] ${isLight ? 'text-slate-600' : 'text-white/65'}`}>
                     <span className="font-semibold">Workflows on this Cloud Computer: </span>
                     {assignedRoutines
-                      .map((r) => `${r.name} (as "${r.pacerName || pacer.name}")`)
+                      .map((r) =>
+                        r.pacerName && r.pacerName !== pacer.name
+                          ? `${r.name} (as "${r.pacerName}")`
+                          : r.name,
+                      )
                       .join(' · ')}
                   </div>
                 )}

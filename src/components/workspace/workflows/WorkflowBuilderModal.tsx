@@ -448,16 +448,16 @@ export const WorkflowBuilderModal: React.FC<WorkflowBuilderModalProps> = ({
               })()}
             </div>
             <div>
-              <label className={labelCls}>Custom Pacer Name Inside This Workflow</label>
+              <label className={labelCls}>Pacer Display Name Inside This Workflow</label>
               <input
                 type="text"
                 value={pacerName}
                 onChange={(e) => setPacerName(e.target.value)}
-                placeholder="e.g., Elena — Concierge or Clara — Morning Watch"
+                placeholder="Defaults to selected Pacer (e.g., Carol Ann, Archivist, Keeper)"
                 className={fieldCls}
               />
               <p className="mt-1 text-[10.5px] opacity-60">
-                Direct 1-on-1 messages and calls in this workflow use this specific Pacer name.
+                Direct 1-on-1 messages and calls in this workflow use this Pacer name.
               </p>
             </div>
             <div className="sm:col-span-2">
@@ -485,8 +485,8 @@ export const WorkflowBuilderModal: React.FC<WorkflowBuilderModalProps> = ({
                 onChange={(e) => setTarget(e.target.value as 'bot' | 'room-goal')}
                 className={fieldCls}
               >
-                <option value="bot">Single Agent Routine</option>
-                <option value="room-goal">Multi-Agent Room Goal</option>
+                <option value="bot">Single Pacer Routine</option>
+                <option value="room-goal">Multi-Pacer Room Goal</option>
               </select>
             </div>
             <div>
@@ -849,17 +849,23 @@ export const WorkflowBuilderModal: React.FC<WorkflowBuilderModalProps> = ({
                       <div className="space-y-2.5">
                         {step.type === 'agent_handoff' && (
                           <div className="max-w-xs">
-                            <label className={labelCls}>Delegate to Sub-Agent</label>
+                            <label className={labelCls}>Delegate to Pacer</label>
                             <select
                               value={step.agentId || 'archivist'}
                               onChange={(e) => updateStep(idx, { agentId: e.target.value })}
                               className={fieldCls}
                             >
-                              {WORKFLOW_AGENT_OPTIONS.map((a) => (
-                                <option key={a.id} value={a.id}>
-                                  {a.name} — {a.role}
-                                </option>
-                              ))}
+                              {pacers.length > 0
+                                ? pacers.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.name} — {p.role}
+                                    </option>
+                                  ))
+                                : WORKFLOW_AGENT_OPTIONS.map((a) => (
+                                    <option key={a.id} value={a.id}>
+                                      {a.name} — {a.role}
+                                    </option>
+                                  ))}
                             </select>
                           </div>
                         )}

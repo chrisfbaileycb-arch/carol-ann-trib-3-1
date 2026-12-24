@@ -1,50 +1,98 @@
-/* Animation kit for the little agent characters (Agent Studio). */
+/* Animation kit for interactive 3D Emoji Personas (Agents & Pacers). */
 
 @keyframes m-agent-bob {
-  0%, 100% { transform: translateY(0) rotate(-1deg); }
-  50% { transform: translateY(-4px) rotate(1.5deg); }
+  0%, 100% { transform: translateY(0) rotate(-0.8deg); }
+  50% { transform: translateY(-3px) rotate(1.2deg); }
 }
 
-@keyframes m-agent-blink {
-  0%, 92%, 100% { transform: scaleY(1); }
-  95% { transform: scaleY(0.12); }
+@keyframes emoji3d-speak {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  25% { transform: translateY(-3px) scale(1.045, 0.96); }
+  55% { transform: translateY(-1px) scale(0.97, 1.045); }
+  80% { transform: translateY(-2.5px) scale(1.03, 0.98); }
 }
 
-@keyframes m-agent-arm-l {
-  0%, 100% { transform: translateY(0) rotate(0deg); }
-  50% { transform: translateY(-2.5px) rotate(-12deg); }
+@keyframes emoji3d-listen {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(1.04) rotate(-2deg); }
 }
 
-@keyframes m-agent-arm-r {
-  0%, 100% { transform: translateY(0) rotate(0deg); }
-  50% { transform: translateY(2px) rotate(10deg); }
+@keyframes emoji3d-ring {
+  0% { transform: scale(0.92); opacity: 0.75; }
+  75% { transform: scale(1.28); opacity: 0; }
+  100% { transform: scale(1.32); opacity: 0; }
 }
 
-@keyframes m-agent-halo {
-  0%, 100% { transform: translateY(0); opacity: 0.75; }
-  50% { transform: translateY(-2px); opacity: 1; }
+@keyframes emoji3d-eq {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes emoji3d-orbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 .m-agent-bob {
-  animation: m-agent-bob 2.8s ease-in-out infinite;
-  transform-origin: 50% 90%;
+  animation: m-agent-bob 3.2s ease-in-out infinite;
+  transform-origin: 50% 85%;
 }
 
-.m-agent-blink {
-  animation: m-agent-blink 5.2s ease-in-out infinite;
-  transform-origin: center;
-  transform-box: fill-box;
+.emoji3d-stage {
+  perspective: 420px;
+  transform-style: preserve-3d;
 }
 
-.m-agent-arm-l { animation: m-agent-arm-l 2.4s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
-.m-agent-arm-r { animation: m-agent-arm-r 2.4s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
-.m-agent-halo { animation: m-agent-halo 3s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
+.emoji3d-orb {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
+  will-change: transform;
+}
+
+.emoji3d-interactive:hover .emoji3d-orb {
+  transform: translateY(-2px) rotateX(8deg) rotateY(-8deg) scale(1.05);
+}
+
+.emoji3d-speaking .emoji3d-orb {
+  animation: emoji3d-speak 0.72s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.emoji3d-listening .emoji3d-orb {
+  animation: emoji3d-listen 1.5s ease-in-out infinite;
+}
+
+.emoji3d-pulse-ring {
+  animation: emoji3d-ring 1.35s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.emoji3d-pulse-ring-delay {
+  animation: emoji3d-ring 1.35s cubic-bezier(0.16, 1, 0.3, 1) 0.45s infinite;
+}
+
+.emoji3d-eq-bar {
+  transform-origin: bottom center;
+  animation: emoji3d-eq 0.52s ease-in-out infinite;
+}
+
+.emoji3d-orbit-ring {
+  animation: emoji3d-orbit 2.2s linear infinite;
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .m-agent-bob, .m-agent-blink, .m-agent-arm-l, .m-agent-arm-r, .m-agent-halo { animation: none !important; }
+  .m-agent-bob,
+  .emoji3d-speaking .emoji3d-orb,
+  .emoji3d-listening .emoji3d-orb,
+  .emoji3d-pulse-ring,
+  .emoji3d-pulse-ring-delay,
+  .emoji3d-eq-bar,
+  .emoji3d-orbit-ring {
+    animation: none !important;
+  }
+  .emoji3d-interactive:hover .emoji3d-orb {
+    transform: none !important;
+  }
 }
 
-/* Description that sits behind the character on agent cards. */
+/* Soft studio aura behind persona cards */
 .m-agent-glow {
   background: radial-gradient(120px 80px at 22% 30%, rgba(255, 255, 255, 0.09), transparent 70%);
 }

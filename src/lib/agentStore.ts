@@ -1,6 +1,11 @@
-import { AGENT_PRESETS, toneByKey, voiceByKey, type AgentCategory, type AgentSkin } from '@/data/agents';
+import { AGENT_PRESETS, toneByKey, type AgentCategory, type AgentSkin } from '@/data/agents';
 import { SEED_AGENT_MEMORIES } from '@/data/bestSkillsAgents';
-import { apiFetch } from '@/lib/apiClient';
+import {
+  normalizeVoiceName,
+  pickFreshPersonaDefaults,
+  resolveAgentPersonaIdentity,
+} from '@/lib/personaIdentity';
+import { speakAsPersona } from '@/lib/voiceSpeaker';
 
 /**
  * Device-local store for the Agent Studio.
@@ -17,6 +22,8 @@ export interface AgentConfig {
   blurb: string;
   starters: string[];
   skin: AgentSkin;
+  /** Sculpted 3D emoji preset id from EMOJI_3D_CATALOG */
+  emoji3dId?: string;
   caution?: string;
   toneKey: string;
   /** Extra personality instructions typed by the operator. */
@@ -47,6 +54,7 @@ const AGENTS_KEY = 'carol.ann.agents.v1';
 const MEM_KEY = 'carol.ann.agents.memory.v1';
 const THREAD_KEY = 'carol.ann.agents.threads.v1';
 const AI_KEY = 'carol.ann.ai.settings.v1';
+export const AGENTS_UPDATED_EVENT = 'carol:agents-updated';
 
 export const newId = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
 
@@ -83,14 +91,28 @@ const write = (key: string, value: unknown) => {
   }
 };
 
+const emitAgentsUpdated = () => {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(AGENTS_UPDATED_EVENT));
+  }
+};
+
 const fromPreset = (id: string): AgentConfig | null => {
   const p = AGENT_PRESETS.find((a) => a.id === id);
   if (!p) return null;
+  const identity = resolveAgentPersonaIdentity({
+    id: p.id,
+    name: p.name,
+    category: p.category,
+    emoji3dId: p.emoji3dId,
+    geminiVoice: p.geminiVoice,
+  });
   return {
     ...p,
+    emoji3dId: identity.emoji3d.id,
     toneKey: p.category === 'work' ? 'teacher' : p.category === 'wellness' ? 'hype' : p.category === 'design' ? 'creative' : 'friendly',
     toneNote: '',
-    voiceKey: 'female-warm',
+    voiceKey: identity.voice.name,
     custom: false,
     disclaimerAccepted: false,
     enabled: true,
@@ -106,31 +128,110 @@ export const loadAgents = (): AgentConfig[] => {
     const saved = byId.get(p.id);
     byId.delete(p.id);
     const base = fromPreset(p.id)!;
-    return saved ? { ...base, ...saved, skin: saved.skin ?? base.skin, custom: false } : base;
+    if (!saved) return base;
+    // Migrate legacy 'female-warm' placeholder so each preset retains its distinct voice
+    const resolvedVoice =
+      saved.voiceKey && saved.voiceKey !== 'female-warm'
+        ? normalizeVoiceName(saved.voiceKey)
+        : base.voiceKey;
+    return {
+      ...base,
+      ...saved,
+      skin: saved.skin ?? base.skin,
+      emoji3dId: saved.emoji3dId ?? base.emoji3dId,
+      voiceKey: resolvedVoice,
+      custom: false,
+    };
   });
-  const customs = [...byId.values()].filter((a) => a.custom !== false);
+  const customs = [...byId.values()]
+    .filter((a) => a.custom !== false)
+    .map((a) => {
+      const identity = resolveAgentPersonaIdentity({
+        id: a.id,
+        name: a.name,
+        category: a.category,
+        emoji3dId: a.emoji3dId,
+        voiceKey: a.voiceKey,
+      });
+      return {
+        ...a,
+        emoji3dId: a.emoji3dId || identity.emoji3d.id,
+        voiceKey: a.voiceKey && a.voiceKey !== 'female-warm' ? normalizeVoiceName(a.voiceKey) : identity.voice.name,
+      };
+    });
   return [...presets, ...customs];
 };
 
-export const saveAgents = (agents: AgentConfig[]) => write(AGENTS_KEY, agents);
+export const saveAgents = (agents: AgentConfig[]) => {
+  write(AGENTS_KEY, agents);
+  emitAgentsUpdated();
+};
 
-export const blankAgent = (): AgentConfig => ({
-  id: newId('agent'),
-  name: '',
-  role: '',
-  subject: '',
-  category: 'custom',
-  blurb: '',
-  starters: [],
-  skin: { body: ['#A78BFA', '#22D3EE'], hat: '#0F172A', prop: 'hat' },
-  toneKey: 'friendly',
-  toneNote: '',
-  voiceKey: 'female-warm',
-  custom: true,
-  disclaimerAccepted: false,
-  enabled: true,
-  createdAt: new Date().toISOString(),
-});
+/** Returns any saved custom 3D emoji / voice identity override for a single agent */
+export const getAgentIdentityOverride = (
+  agentId: string,
+): { emoji3dId?: string; voiceName?: string } | null => {
+  const stored = read<AgentConfig[]>(AGENTS_KEY, []);
+  const hit = stored.find((a) => a.id === agentId);
+  if (!hit) return null;
+  return {
+    emoji3dId: hit.emoji3dId,
+    voiceName:
+      hit.voiceKey && hit.voiceKey !== 'female-warm'
+        ? normalizeVoiceName(hit.voiceKey)
+        : undefined,
+  };
+};
+
+/** Persists a customized 3D Emoji and/or Gemini Voice for any preset or custom agent */
+export const updateAgentIdentity = (
+  agentId: string,
+  patch: { emoji3dId?: string; voiceName?: string },
+): AgentConfig | null => {
+  const all = loadAgents();
+  let updated: AgentConfig | null = null;
+  const next = all.map((a) => {
+    if (a.id !== agentId) return a;
+    updated = {
+      ...a,
+      emoji3dId: patch.emoji3dId ?? a.emoji3dId,
+      voiceKey: patch.voiceName ? normalizeVoiceName(patch.voiceName) : a.voiceKey,
+    };
+    return updated;
+  });
+  if (updated) {
+    saveAgents(next);
+  }
+  return updated;
+};
+
+export const blankAgent = (): AgentConfig => {
+  const existing = loadAgents();
+  const id = newId('agent');
+  const fresh = pickFreshPersonaDefaults(
+    existing.map((a) => a.emoji3dId || '').filter(Boolean),
+    existing.map((a) => a.voiceKey || '').filter(Boolean),
+    id,
+  );
+  return {
+    id,
+    name: '',
+    role: '',
+    subject: '',
+    category: 'custom',
+    blurb: '',
+    starters: [],
+    skin: { body: ['#A78BFA', '#22D3EE'], hat: '#0F172A', prop: 'hat' },
+    emoji3dId: fresh.emoji3dId,
+    toneKey: 'friendly',
+    toneNote: '',
+    voiceKey: fresh.voiceName,
+    custom: true,
+    disclaimerAccepted: false,
+    enabled: true,
+    createdAt: new Date().toISOString(),
+  };
+};
 
 /* ---------------- per-agent workflow memory (isolated by agent id) ------------- */
 
@@ -258,41 +359,13 @@ export const buildAgentContext = (agent: AgentConfig, memory: AgentMemoryEntry[]
   memory.slice(0, 12).map((m) => `- ${m.content}`).join('\n') || '';
 
 /** Speak a reply using Gemini TTS with client SpeechSynthesis fallback. */
-export const speak = async (text: string, voiceKey: string) => {
-  const v = voiceByKey(voiceKey);
-  if (v.key === 'silent' || typeof window === 'undefined') return;
-
-  try {
-    const res = await apiFetch('/api/gemini/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: text.slice(0, 480), voiceName: v.key }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.audio) {
-        const audio = new Audio(`data:${data.mimeType || 'audio/wav'};base64,${data.audio}`);
-        audio.play().catch(() => undefined);
-        return;
-      }
-    }
-  } catch {
-    // Seamless fallback to client speech synthesis
-  }
-
-  if (!window.speechSynthesis) return;
-  try {
-    const u = new SpeechSynthesisUtterance(text.slice(0, 480));
-    const voices = window.speechSynthesis.getVoices();
-    const hit = voices.find((sv) => v.match.some((m) => sv.name.toLowerCase().includes(m)));
-    if (hit) u.voice = hit;
-    u.pitch = v.pitch;
-    u.rate = v.rate;
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(u);
-  } catch {
-    /* speech unsupported — silent fallback */
-  }
+export const speak = async (text: string, voiceKey: string, speakerId = 'agent-speech') => {
+  if (!voiceKey || voiceKey.toLowerCase() === 'silent' || typeof window === 'undefined') return;
+  await speakAsPersona({
+    speakerId,
+    text,
+    voiceName: voiceKey,
+  });
 };
 
 export const tonePromptFor = (agent: AgentConfig): string =>

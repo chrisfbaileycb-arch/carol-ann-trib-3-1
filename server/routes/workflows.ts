@@ -25,6 +25,7 @@ import {
   replaySavedStep,
   resolveApprovalRequest,
   saveRoutineAsDeterministicSteps,
+  sendDirectPacerChat,
   sendRoutinePacerChat,
   startWorkflowBackgroundScheduler,
   triggerRoutineRun,
@@ -143,6 +144,8 @@ const RoutineCreateSchema = z.object({
   botId: z.string().max(64).optional().default('carol-anchor'),
   pacerId: z.string().max(80).optional(),
   pacerName: z.string().max(80).optional(),
+  pacerVoiceName: z.string().max(64).optional(),
+  pacerEmoji3dId: z.string().max(64).optional(),
   botIds: z.array(z.string().max(64)).max(10).optional(),
   target: z.enum(['bot', 'room-goal']).optional().default('bot'),
   access: z.enum(['read-and-draft', 'supervised-approval']).optional().default('read-and-draft'),
@@ -174,6 +177,9 @@ const PacerCreateSchema = z.object({
   planTier: PacerPlanTierSchema.optional(),
   skillIds: z.array(z.string().max(80)).max(20).optional(),
   connections: z.record(z.string(), PacerConnectionPermSchema).optional(),
+  voiceName: z.string().max(64).optional(),
+  voiceStyle: z.string().max(240).optional(),
+  emoji3dId: z.string().max(64).optional(),
   region: CloudComputerRegionSchema.optional(),
 });
 
@@ -190,6 +196,9 @@ const PacerUpdateSchema = z.object({
   planTier: PacerPlanTierSchema.optional(),
   skillIds: z.array(z.string().max(80)).max(20).optional(),
   connections: z.record(z.string(), PacerConnectionPermSchema).optional(),
+  voiceName: z.string().max(64).optional(),
+  voiceStyle: z.string().max(240).optional(),
+  emoji3dId: z.string().max(64).optional(),
   region: CloudComputerRegionSchema.optional(),
 });
 
@@ -570,6 +579,30 @@ export function registerWorkflowRoutes(app: express.Application) {
     try {
       const result = await sendRoutinePacerChat(resolveUserId(req), req.params.id, parsed.data.message);
       if (!result) return res.status(404).json({ error: 'Workflow routine not found' });
+      return res.json({ ok: true, ...result });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to message Pacer' });
+    }
+  });
+
+  app.post('/api/workflows/pacers/:id/chat', async (req, res) => {
+    const parsed = z
+      .object({
+        message: z.string().min(1).max(4000),
+        source: z.enum(['desktop', 'phone']).optional(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Message cannot be empty', details: parsed.error.flatten() });
+    }
+    try {
+      const result = await sendDirectPacerChat(
+        resolveUserId(req),
+        req.params.id,
+        parsed.data.message,
+        parsed.data.source || 'desktop',
+      );
+      if (!result) return res.status(404).json({ error: 'Pacer not found' });
       return res.json({ ok: true, ...result });
     } catch (err) {
       return res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to message Pacer' });

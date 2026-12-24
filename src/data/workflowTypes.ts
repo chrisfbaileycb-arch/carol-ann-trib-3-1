@@ -99,6 +99,12 @@ export interface PacerProfile {
   skillIds: string[];
   /** Per-service permissioned connections */
   connections: Record<string, PacerConnectionPermission>;
+  /** Assigned Gemini voice name for direct voice communication */
+  voiceName?: string;
+  /** Optional speaking style guidance for Gemini TTS */
+  voiceStyle?: string;
+  /** Sculpted 3D Emoji avatar preset ID */
+  emoji3dId?: string;
   cloudComputer: PacerCloudComputer;
   createdAt: string;
   updatedAt: string;
@@ -109,10 +115,13 @@ export interface PacerChatMessage {
   routineId: string;
   pacerId: string;
   pacerName: string;
+  pacerVoiceName?: string;
+  pacerEmoji3dId?: string;
   role: 'user' | 'pacer';
   content: string;
   createdAt: string;
   cloudComputerInstanceId?: string;
+  source?: 'desktop' | 'phone';
 }
 
 export type BusinessCallCategory =
@@ -211,6 +220,10 @@ export interface WorkflowRoutine {
   botId: string;
   /** Specific custom name given to the Pacer inside this workflow */
   pacerName?: string;
+  /** Optional workflow-specific Pacer voice override */
+  pacerVoiceName?: string;
+  /** Optional workflow-specific Pacer 3D Emoji override */
+  pacerEmoji3dId?: string;
   /** Linked Pacer ID whose isolated Cloud Computer executes this workflow */
   pacerId?: string;
   botIds: string[];
@@ -413,6 +426,7 @@ export interface WorkflowWorkspaceState {
   briefs: BriefItem[];
   phoneCalls: BusinessPhoneCallRecord[];
   routineChats: Record<string, PacerChatMessage[]>;
+  pacerChats: Record<string, PacerChatMessage[]>;
   geminiConfigured: boolean;
   telephonyConfigured: boolean;
 }
@@ -428,15 +442,16 @@ export type WorkflowSSEEvent =
   | { type: 'pacer.updated'; pacer: PacerProfile }
   | { type: 'call.updated'; call: BusinessPhoneCallRecord }
   | { type: 'chat.message'; message: PacerChatMessage }
+  | { type: 'pacer.chat.message'; message: PacerChatMessage }
   | { type: 'state.changed'; reason: string }
   | { type: 'heartbeat'; timestamp: string };
 
 export const WORKFLOW_AGENT_OPTIONS = [
-  { id: 'carol-anchor', name: 'Carol Ann', role: 'Executive Action Pacer' },
-  { id: 'archivist', name: 'Archivist', role: 'Research & Knowledge Pacer' },
-  { id: 'muse', name: 'Muse', role: 'Communications & Document Pacer' },
-  { id: 'keeper', name: 'Keeper', role: 'Vendor, Schedule & Ops Pacer' },
-  { id: 'coach', name: 'Coach', role: 'Proactive Accountability Pacer' },
+  { id: 'carol-anchor', name: 'Carol Ann', role: 'Executive Action Pacer', voiceName: 'Aoede', emoji3dId: 'radiant-star' },
+  { id: 'archivist', name: 'Archivist', role: 'Research & Knowledge Pacer', voiceName: 'Kore', emoji3dId: 'owl-archivist' },
+  { id: 'muse', name: 'Muse', role: 'Communications & Document Pacer', voiceName: 'Puck', emoji3dId: 'muse-palette' },
+  { id: 'keeper', name: 'Keeper', role: 'Vendor, Schedule & Ops Pacer', voiceName: 'Charon', emoji3dId: 'keeper-shield' },
+  { id: 'coach', name: 'Coach', role: 'Proactive Accountability Pacer', voiceName: 'Fenrir', emoji3dId: 'coach-bolt' },
 ] as const;
 
 export const PACER_SERVICE_CONNECTIONS: PacerServiceDefinition[] = [
@@ -767,7 +782,8 @@ export const WORKFLOW_STARTER_TEMPLATES: WorkflowTemplate[] = [
       description: 'Checks a public status/news page on weekdays, skips AI if unchanged, and summarizes updates into the Daily Brief.',
       prompt: 'Summarize the key changes and highlights from the fetched page in 3 calm, actionable bullet points.',
       botId: 'carol-anchor',
-      pacerName: 'Clara — Morning Watch',
+      pacerId: 'carol-anchor',
+      pacerName: 'Carol Ann',
       botIds: ['carol-anchor'],
       target: 'bot',
       access: 'read-and-draft',
@@ -800,13 +816,14 @@ export const WORKFLOW_STARTER_TEMPLATES: WorkflowTemplate[] = [
     id: 'tpl-pr-security-gate',
     name: 'Webhook PR Risk Review + Approval Gate',
     category: 'Event-Driven + Supervised',
-    description: 'Triggered by GitHub PR webhooks. Evaluates risk with AI, pauses at a Permission Broker Approval Card for your Allow/Deny sign-off, then files the brief.',
+    description: 'Triggered by GitHub PR webhooks. Archivist evaluates risk with AI, pauses at a Permission Broker Approval Card for your Allow/Deny sign-off, then files the brief.',
     routine: {
       name: 'Webhook PR Risk Review + Approval Gate',
       description: 'Reviews incoming webhook payloads, pauses for your inline sign-off, and records the approved brief.',
       prompt: 'Audit the incoming webhook payload for security, operational risk, and concrete follow-up actions.',
       botId: 'archivist',
-      pacerName: 'Devon — PR Guard',
+      pacerId: 'archivist',
+      pacerName: 'Archivist',
       botIds: ['archivist'],
       target: 'bot',
       access: 'supervised-approval',
@@ -838,16 +855,17 @@ export const WORKFLOW_STARTER_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     id: 'tpl-multi-agent-room',
-    name: 'Multi-Agent Research & Editorial Handoff',
+    name: 'Multi-Pacer Research & Editorial Handoff',
     category: 'Room Coordination',
-    description: 'Coordinates a shared goal across Carol Ann, Archivist (research synthesis), and Muse (executive prose) before delivering a polished brief.',
+    description: 'Coordinates a shared goal led by Muse across Archivist (research synthesis) and Muse (executive prose) before delivering a polished brief.',
     routine: {
-      name: 'Multi-Agent Research & Editorial Handoff',
-      description: 'Shared multi-agent handoff: Archivist gathers structured insights, Muse refines executive copy, Carol Ann delivers the brief.',
+      name: 'Multi-Pacer Research & Editorial Handoff',
+      description: 'Shared multi-Pacer handoff: Archivist gathers structured insights and Muse refines executive copy before delivering the brief.',
       prompt: 'Prepare a sovereign independent-merchant spotlight brief comparing craft quality, durability, and direct-to-maker value.',
-      botId: 'carol-anchor',
-      pacerName: 'Soren — Editorial Lead',
-      botIds: ['carol-anchor', 'archivist', 'muse'],
+      botId: 'muse',
+      pacerId: 'muse',
+      pacerName: 'Muse',
+      botIds: ['muse', 'archivist', 'carol-anchor'],
       target: 'room-goal',
       access: 'read-and-draft',
       delivery: 'brief',
@@ -881,14 +899,15 @@ export const WORKFLOW_STARTER_TEMPLATES: WorkflowTemplate[] = [
     id: 'tpl-browser-dom-extract',
     name: 'Headless Browser DOM Capture & Digest',
     category: 'Cloud Browser Automation',
-    description: 'Launches the SSRF-guarded server Playwright runner to capture rendered page text and produce a concise executive digest.',
+    description: 'Launches the SSRF-guarded server Playwright runner on Archivist’s Cloud Computer to capture rendered page text and produce a concise executive digest.',
     routine: {
       name: 'Headless Browser DOM Capture & Digest',
       description: 'Uses cloud Playwright extraction with host pinning to read a rendered webpage and summarize it.',
       prompt: 'Extract the main announcement or headline from the rendered page and note any action items.',
-      botId: 'keeper',
-      pacerName: 'Nora — DOM Scout',
-      botIds: ['keeper'],
+      botId: 'archivist',
+      pacerId: 'archivist',
+      pacerName: 'Archivist',
+      botIds: ['archivist'],
       target: 'bot',
       access: 'read-and-draft',
       delivery: 'brief',
@@ -921,14 +940,15 @@ export const WORKFLOW_STARTER_TEMPLATES: WorkflowTemplate[] = [
     id: 'tpl-zero-ai-health',
     name: 'Zero-AI Deterministic Site Check',
     category: 'Saved Steps / 0-AI',
-    description: 'Pure deterministic HTTP check with keyword verification and zero AI token cost. Great for converting into a one-click Saved Step.',
+    description: 'Pure deterministic HTTP check run by Coach with keyword verification and zero AI token cost. Great for converting into a one-click Saved Step.',
     routine: {
       name: 'Zero-AI Deterministic Site Check',
       description: 'Verifies an HTTPS endpoint responds 200 OK and contains expected text with zero AI calls.',
       prompt: 'Deterministic endpoint health verification.',
-      botId: 'keeper',
-      pacerName: 'Toby — Site Monitor',
-      botIds: ['keeper'],
+      botId: 'coach',
+      pacerId: 'coach',
+      pacerName: 'Coach',
+      botIds: ['coach'],
       target: 'bot',
       access: 'read-and-draft',
       delivery: 'brief',
@@ -955,13 +975,14 @@ export const WORKFLOW_STARTER_TEMPLATES: WorkflowTemplate[] = [
     id: 'tpl-local-business-caller',
     name: 'Local Business Availability & Reservation Caller',
     category: 'Phone Concierge (No Payment Access)',
-    description: 'Calls a restaurant or hair salon on your behalf to check real-time availability. Pacers have zero payment access—any card hold or deposit pauses at a mandatory Payment Handoff Gate.',
+    description: 'Keeper calls a restaurant or hair salon on your behalf to check real-time availability. Pacers have zero payment access—any card hold or deposit pauses at a mandatory Payment Handoff Gate.',
     routine: {
       name: 'Local Business Availability & Reservation Caller',
       description: 'Calls local restaurants or salons for open slots; routes any deposit or payment request to you via a Payment Handoff Approval Gate.',
       prompt: 'Call the business politely on the user behalf to verify reservation or appointment openings. Never access or share payment info—trigger payment handoff if a card is required.',
       botId: 'keeper',
-      pacerName: 'Elena — Concierge',
+      pacerId: 'keeper',
+      pacerName: 'Keeper',
       botIds: ['keeper'],
       target: 'bot',
       access: 'supervised-approval',
@@ -992,13 +1013,14 @@ export const WORKFLOW_STARTER_TEMPLATES: WorkflowTemplate[] = [
     id: 'tpl-action-pacer-vendor-ops',
     name: 'Action Pacer: Vendor Coordination & Proposal Pack',
     category: 'Action Pacer Outcome',
-    description: 'An Action Pacer researches options, drafts vendor outreach across Gmail/Slack, creates a structured comparison doc, and asks for approval before sending.',
+    description: 'Keeper researches options, drafts vendor outreach across Gmail/Slack, creates a structured comparison doc, and asks for approval before sending.',
     routine: {
       name: 'Action Pacer: Vendor Coordination & Proposal Pack',
       description: 'End-to-end vendor coordination combining research, document creation, and supervised email outreach.',
       prompt: 'Own the vendor coordination job: research options, create a clean comparison document, and draft permissioned vendor outreach.',
       botId: 'keeper',
-      pacerName: 'Maya — Vendor Ops Pacer',
+      pacerId: 'keeper',
+      pacerName: 'Keeper',
       botIds: ['keeper'],
       target: 'bot',
       access: 'supervised-approval',
@@ -1047,13 +1069,14 @@ export const WORKFLOW_STARTER_TEMPLATES: WorkflowTemplate[] = [
     id: 'tpl-action-pacer-booking-crm',
     name: 'Action Pacer: Schedule, CRM Update & Authorized Booking',
     category: 'Action Pacer Outcome',
-    description: 'Checks calendar windows, prepares CRM record updates, and stages a booking/purchase behind a mandatory Payment Handoff Authorization Gate.',
+    description: 'Carol Ann checks calendar windows, prepares CRM record updates, and stages a booking/purchase behind a mandatory Payment Handoff Authorization Gate.',
     routine: {
       name: 'Action Pacer: Schedule, CRM Update & Authorized Booking',
       description: 'Coordinates Google Calendar availability, updates CRM records, and pauses for human payment authorization.',
       prompt: 'Coordinate calendar slot, stage CRM update, and prepare authorized booking packet with mandatory payment handoff.',
       botId: 'carol-anchor',
-      pacerName: 'Liam — Executive Action Pacer',
+      pacerId: 'carol-anchor',
+      pacerName: 'Carol Ann',
       botIds: ['carol-anchor'],
       target: 'bot',
       access: 'supervised-approval',
@@ -1133,6 +1156,12 @@ export function exportRoutineToMarkdown(routine: WorkflowRoutine): string {
       if (s.phoneNumber) details.push(`phone: ${s.phoneNumber}`);
       if (s.callCategory) details.push(`call_category: ${s.callCategory}`);
       if (s.callObjective) details.push(`objective: ${s.callObjective}`);
+      if (s.skillId) details.push(`skill_id: ${s.skillId}`);
+      if (s.serviceId) details.push(`service_id: ${s.serviceId}`);
+      if (s.recipientOrTarget) details.push(`recipient: ${s.recipientOrTarget}`);
+      if (s.estimatedAmount) details.push(`estimated_amount: ${s.estimatedAmount}`);
+      if (s.requiresPaymentHandoff) details.push(`payment_handoff: true`);
+      if (s.irreversibleAction) details.push(`irreversible: true`);
       if (s.prompt) details.push(`prompt: ${s.prompt}`);
       return `${idx + 1}. [${s.type}] ${s.name}${details.length ? `\n   - ${details.join('\n   - ')}` : ''}`;
     })
@@ -1146,7 +1175,10 @@ export function exportRoutineToMarkdown(routine: WorkflowRoutine): string {
     `name: "${safeName}"`,
     `description: "${safeDesc}"`,
     `bot: "${routine.botId}"`,
+    routine.pacerId ? `pacer_id: "${routine.pacerId}"` : null,
     routine.pacerName ? `pacer_name: "${routine.pacerName.replace(/"/g, "'")}"` : null,
+    routine.pacerVoiceName ? `pacer_voice: "${routine.pacerVoiceName}"` : null,
+    routine.pacerEmoji3dId ? `pacer_emoji3d: "${routine.pacerEmoji3dId}"` : null,
     `target: "${routine.target}"`,
     `access: "${routine.access}"`,
     `delivery: "${routine.delivery}"`,
@@ -1173,7 +1205,10 @@ export interface ParsedPlaybookResult {
   description: string;
   prompt: string;
   botId: string;
+  pacerId?: string;
   pacerName?: string;
+  pacerVoiceName?: string;
+  pacerEmoji3dId?: string;
   target: WorkflowTargetMode;
   access: WorkflowAccessMode;
   delivery: WorkflowDeliveryMode;
@@ -1277,7 +1312,14 @@ export function parsePlaybookMarkdown(markdown: string): ParsedPlaybookResult {
         if (k === 'approval') step.approvalPrompt = v;
         if (k === 'business') step.businessName = v;
         if (k === 'phone') step.phoneNumber = v;
+        if (k === 'call_category') step.callCategory = v as BusinessCallCategory;
         if (k === 'objective') step.callObjective = v;
+        if (k === 'skill_id') step.skillId = v;
+        if (k === 'service_id') step.serviceId = v;
+        if (k === 'recipient') step.recipientOrTarget = v;
+        if (k === 'estimated_amount') step.estimatedAmount = v;
+        if (k === 'payment_handoff') step.requiresPaymentHandoff = v.toLowerCase() === 'true';
+        if (k === 'irreversible') step.irreversibleAction = v.toLowerCase() === 'true';
         if (k === 'prompt') step.prompt = v;
       }
       steps.push(step);
@@ -1305,7 +1347,10 @@ export function parsePlaybookMarkdown(markdown: string): ParsedPlaybookResult {
     description,
     prompt: promptBody || description,
     botId,
+    pacerId: meta.pacer_id || undefined,
     pacerName: meta.pacer_name || undefined,
+    pacerVoiceName: meta.pacer_voice || undefined,
+    pacerEmoji3dId: meta.pacer_emoji3d || undefined,
     target,
     access,
     delivery,

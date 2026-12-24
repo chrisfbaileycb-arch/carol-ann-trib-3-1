@@ -276,6 +276,9 @@ export async function createWorkflowPacer(payload: {
   planTier?: PacerPlanTier;
   skillIds?: string[];
   connections?: Record<string, PacerConnectionPermission>;
+  voiceName?: string;
+  voiceStyle?: string;
+  emoji3dId?: string;
   region?: CloudComputerRegion;
 }): Promise<PacerProfile> {
   const res = await workflowRequest<{ ok: boolean; pacer: PacerProfile }>('/api/workflows/pacers', {
@@ -300,6 +303,9 @@ export async function updateWorkflowPacer(
     planTier?: PacerPlanTier;
     skillIds?: string[];
     connections?: Record<string, PacerConnectionPermission>;
+    voiceName?: string;
+    voiceStyle?: string;
+    emoji3dId?: string;
     region?: CloudComputerRegion;
   },
 ): Promise<PacerProfile> {
@@ -356,6 +362,17 @@ export async function sendRoutinePacerMessage(
   return workflowRequest(`/api/workflows/routines/${encodeURIComponent(routineId)}/chat`, {
     method: 'POST',
     body: JSON.stringify({ message }),
+  });
+}
+
+export async function sendDirectPacerMessage(
+  pacerId: string,
+  message: string,
+  source: 'desktop' | 'phone' = 'desktop',
+): Promise<{ userMessage: PacerChatMessage; pacerReply: PacerChatMessage }> {
+  return workflowRequest(`/api/workflows/pacers/${encodeURIComponent(pacerId)}/chat`, {
+    method: 'POST',
+    body: JSON.stringify({ message, source }),
   });
 }
 

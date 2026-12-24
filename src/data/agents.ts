@@ -5,6 +5,7 @@
  */
 
 import { BEST_SKILLS_AGENTS } from '@/data/bestSkillsAgents';
+import { VOICE_PERSONAS, normalizeVoiceName } from '@/lib/personaIdentity';
 
 export type AgentCategory =
   | 'orchestrator'
@@ -34,7 +35,9 @@ export interface AgentPreset {
   systemPrompt: string;
   starters: string[];
   skin: AgentSkin;
-  geminiVoice: 'Aoede' | 'Kore' | 'Charon' | 'Fenrir' | 'Puck' | 'Zephyr' | 'Pegasus';
+  /** Sculpted 3D emoji preset id from EMOJI_3D_CATALOG */
+  emoji3dId?: string;
+  geminiVoice: string;
   /**
    * Skill ids from AGENT_SKILLS (src/data/skills.ts) this agent can access.
    * Empty / undefined = the agent has no attached skills (e.g. orchestrators
@@ -56,7 +59,7 @@ export interface TonePreset {
 
 export interface GeminiVoiceOption {
   key: string;
-  name: 'Aoede' | 'Kore' | 'Charon' | 'Fenrir' | 'Puck' | 'Zephyr' | 'Pegasus';
+  name: string;
   gender: 'Female' | 'Male' | 'Neutral';
   timbre: string;
   description: string;
@@ -157,6 +160,7 @@ export const CORE_AGENT_PRESETS: AgentPreset[] = [
       'Summarize my current tasks and errands'
     ],
     skin: { body: ['#8B5FBF', '#E8A0BF'], hat: '#FAF8F5', prop: 'halo' },
+    emoji3dId: 'radiant-star',
     geminiVoice: 'Aoede',
   },
   {
@@ -173,6 +177,7 @@ export const CORE_AGENT_PRESETS: AgentPreset[] = [
       'Help me organize this week\'s check-ins'
     ],
     skin: { body: ['#F472B6', '#A855F7'], hat: '#FDE68A', prop: 'bow' },
+    emoji3dId: 'owl-archivist',
     geminiVoice: 'Kore',
   },
   {
@@ -189,6 +194,7 @@ export const CORE_AGENT_PRESETS: AgentPreset[] = [
       'Suggest a short reflective ritual'
     ],
     skin: { body: ['#FB7185', '#F59E0B'], hat: '#FFE4E6', prop: 'bow' },
+    emoji3dId: 'muse-palette',
     geminiVoice: 'Puck',
   },
   {
@@ -205,6 +211,7 @@ export const CORE_AGENT_PRESETS: AgentPreset[] = [
       'Help me plan a family meal schedule'
     ],
     skin: { body: ['#34D399', '#22D3EE'], hat: '#FCD34D', prop: 'cap' },
+    emoji3dId: 'keeper-shield',
     geminiVoice: 'Charon',
     skillIds: [
       'school-scheduler',
@@ -229,6 +236,7 @@ export const CORE_AGENT_PRESETS: AgentPreset[] = [
       'Log my energy and sleep check-in'
     ],
     skin: { body: ['#F97316', '#EF4444'], hat: '#111827', prop: 'visor' },
+    emoji3dId: 'coach-bolt',
     geminiVoice: 'Fenrir',
     skillIds: ['appointment-booker'],
   },
@@ -246,7 +254,8 @@ export const CORE_AGENT_PRESETS: AgentPreset[] = [
       'Write a small automation script for my workspace'
     ],
     skin: { body: ['#22D3EE', '#3B82F6'], hat: '#0F172A', prop: 'headset' },
-    geminiVoice: 'Zephyr',
+    emoji3dId: 'cyber-bot',
+    geminiVoice: 'Orus',
     skillIds: ['calendar-mesh', 'grocery-runner'],
   },
   {
@@ -263,7 +272,8 @@ export const CORE_AGENT_PRESETS: AgentPreset[] = [
       'Find a concise recipe for sourdough discard biscuits'
     ],
     skin: { body: ['#A78BFA', '#6366F1'], hat: '#E0E7FF', prop: 'glasses' },
-    geminiVoice: 'Pegasus',
+    emoji3dId: 'compass-scout',
+    geminiVoice: 'Zephyr',
   },
 ];
 
@@ -272,78 +282,16 @@ export const AGENT_PRESETS: AgentPreset[] = [
   ...BEST_SKILLS_AGENTS,
 ];
 
-export const GEMINI_VOICE_OPTIONS: GeminiVoiceOption[] = [
-  {
-    key: 'Aoede',
-    name: 'Aoede',
-    gender: 'Female',
-    timbre: 'Warm, expressive, high resonance',
-    description: 'Natural, caring presence with fluid, clear cadence.',
-    speechSynthMatch: ['female', 'samantha', 'victoria', 'karen', 'google us english'],
-    pitch: 1.08,
-    rate: 1.0,
-  },
-  {
-    key: 'Kore',
-    name: 'Kore',
-    gender: 'Female',
-    timbre: 'Refined, calm contralto',
-    description: 'Measured, serene tone ideal for memory and reflection.',
-    speechSynthMatch: ['female', 'tessa', 'fiona', 'moira'],
-    pitch: 0.95,
-    rate: 0.96,
-  },
-  {
-    key: 'Puck',
-    name: 'Puck',
-    gender: 'Neutral',
-    timbre: 'Bright, agile, playful',
-    description: 'Quick-witted and crisp, perfect for creative prompts.',
-    speechSynthMatch: ['neutral', 'alex', 'fred'],
-    pitch: 1.15,
-    rate: 1.08,
-  },
-  {
-    key: 'Charon',
-    name: 'Charon',
-    gender: 'Male',
-    timbre: 'Deep, grounded, meditative',
-    description: 'Calm and steady cadence for family and household guidance.',
-    speechSynthMatch: ['male', 'daniel', 'david', 'rishi'],
-    pitch: 0.85,
-    rate: 0.94,
-  },
-  {
-    key: 'Fenrir',
-    name: 'Fenrir',
-    gender: 'Male',
-    timbre: 'Energetic, focused baritone',
-    description: 'Punchy and motivational for coaching and training.',
-    speechSynthMatch: ['male', 'google us english male', 'alex'],
-    pitch: 0.92,
-    rate: 1.05,
-  },
-  {
-    key: 'Zephyr',
-    name: 'Zephyr',
-    gender: 'Neutral',
-    timbre: 'Crisp, analytical, modern',
-    description: 'Precise articulation for code architecture and system logic.',
-    speechSynthMatch: ['neutral', 'google us english', 'samantha'],
-    pitch: 1.0,
-    rate: 1.02,
-  },
-  {
-    key: 'Pegasus',
-    name: 'Pegasus',
-    gender: 'Male',
-    timbre: 'Authoritative, structured',
-    description: 'Formal, concise delivery for research briefs and decisions.',
-    speechSynthMatch: ['male', 'daniel', 'google uk english male'],
-    pitch: 0.88,
-    rate: 0.98,
-  },
-];
+export const GEMINI_VOICE_OPTIONS: GeminiVoiceOption[] = VOICE_PERSONAS.map((v) => ({
+  key: v.name,
+  name: v.name,
+  gender: (v.gender.charAt(0).toUpperCase() + v.gender.slice(1)) as 'Female' | 'Male' | 'Neutral',
+  timbre: v.timbre,
+  description: v.description,
+  speechSynthMatch: v.speechSynthMatch,
+  pitch: v.pitch,
+  rate: v.rate,
+}));
 
 export const TONE_PRESETS: TonePreset[] = [
   {
@@ -395,13 +343,15 @@ export const VOICE_OPTIONS: VoiceOption[] = GEMINI_VOICE_OPTIONS.map((g) => ({
 }));
 
 export const voiceByKey = (key: string): VoiceOption => {
-  const normalized = key.toLowerCase();
-  const hit = VOICE_OPTIONS.find((v) => v.key === normalized || v.label.toLowerCase().includes(normalized));
+  const canonical = normalizeVoiceName(key).toLowerCase();
+  const hit = VOICE_OPTIONS.find((v) => v.key === canonical || v.label.toLowerCase().includes(canonical));
   return hit ?? VOICE_OPTIONS[0];
 };
 
-export const voiceByName = (name: string): GeminiVoiceOption =>
-  GEMINI_VOICE_OPTIONS.find((v) => v.name.toLowerCase() === name.toLowerCase()) ?? GEMINI_VOICE_OPTIONS[0];
+export const voiceByName = (name: string): GeminiVoiceOption => {
+  const canonical = normalizeVoiceName(name).toLowerCase();
+  return GEMINI_VOICE_OPTIONS.find((v) => v.name.toLowerCase() === canonical) ?? GEMINI_VOICE_OPTIONS[0];
+};
 
 export const toneByKey = (key: string): TonePreset =>
   TONE_PRESETS.find((t) => t.key === key) ?? TONE_PRESETS[0];

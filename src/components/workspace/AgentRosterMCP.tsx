@@ -1,17 +1,25 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
-  Users, Bot, Sparkles, Volume2, ShieldCheck, Terminal, Cpu,
+  Users, Bot, Sparkles, Volume2, Square, ShieldCheck, Terminal, Cpu,
   Code2, Calendar, FileText, CheckCircle2, ChevronRight, Play,
   Sliders, Link2, Database, Globe, Search, X, Brain
 } from 'lucide-react';
-import { AGENT_PRESETS, AGENT_CATEGORIES, GEMINI_VOICE_OPTIONS, HYDRATE_FORM_TOOL_DEFINITION, SOVEREIGN_ORCHESTRATOR_PROMPT, voiceByName, type AgentCategory } from '@/data/agents';
+import { AGENT_PRESETS, AGENT_CATEGORIES, HYDRATE_FORM_TOOL_DEFINITION, SOVEREIGN_ORCHESTRATOR_PROMPT, type AgentCategory } from '@/data/agents';
 import { isLightTheme } from '@/data/intake';
 import type { UserProfile } from '@/data/schemas';
 import AgentAvatar from '@/components/agents/AgentAvatar';
-import { useAgentRouting, detectRoleType } from '@/contexts/AgentRoutingContext';
+import { PersonaIdentityPicker } from '@/components/common/PersonaIdentityPicker';
+import { useAgentRouting } from '@/contexts/AgentRoutingContext';
 import { getSkill, SKILL_CATEGORIES } from '@/data/skills';
 import { loadRegistry, toggleSkill } from '@/lib/skillRegistry';
 import { SkillsEngine } from '@/components/skills/SkillsEngine';
+import {
+  AGENTS_UPDATED_EVENT,
+  getAgentIdentityOverride,
+  updateAgentIdentity,
+} from '@/lib/agentStore';
+import { resolveAgentPersonaIdentity } from '@/lib/personaIdentity';
+import { speakAsPersona, stopSpeakingPersona, useVoicePlayback } from '@/lib/voiceSpeaker';
 
 interface AgentRosterMCPProps {
   onSelectAgentForChat: (agentId: string) => void;
@@ -27,14 +35,31 @@ export const AgentRosterMCP: React.FC<AgentRosterMCPProps> = ({
   const { transitionToCanvasWithAgent } = useAgentRouting();
   const isLight = isLightTheme(profile);
   const [selectedAgentId, setSelectedAgentId] = useState<string>('carol-anchor');
-  const [testSpeaking, setTestSpeaking] = useState<string | null>(null);
+  const [showIdentityPicker, setShowIdentityPicker] = useState(false);
+  const [identityRev, setIdentityRev] = useState(0);
   const [activeSubTab, setActiveSubTab] = useState<'roster' | 'skills' | 'orchestrator_prompt' | 'tool_schema' | 'mcp_connectors'>('roster');
   const [categoryFilter, setCategoryFilter] = useState<AgentCategory | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [skillRegistry, setSkillRegistry] = useState(loadRegistry);
+  const playback = useVoicePlayback();
+
+  useEffect(() => {
+    const onUpdated = () => setIdentityRev((r) => r + 1);
+    window.addEventListener(AGENTS_UPDATED_EVENT, onUpdated);
+    return () => window.removeEventListener(AGENTS_UPDATED_EVENT, onUpdated);
+  }, []);
+
+  void identityRev;
 
   const selectedAgent = AGENT_PRESETS.find((a) => a.id === selectedAgentId) ?? AGENT_PRESETS[0];
-  const voiceMeta = voiceByName(selectedAgent.geminiVoice);
+  const selectedOverride = getAgentIdentityOverride(selectedAgent.id);
+  const selectedIdentity = resolveAgentPersonaIdentity({
+    id: selectedAgent.id,
+    name: selectedAgent.name,
+    category: selectedAgent.category,
+    emoji3dId: selectedOverride?.emoji3dId || selectedAgent.emoji3dId,
+    geminiVoice: selectedOverride?.voiceName || selectedAgent.geminiVoice,
+  });
 
   const visibleAgents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -53,34 +78,18 @@ export const AgentRosterMCP: React.FC<AgentRosterMCPProps> = ({
     });
   }, [categoryFilter, searchQuery]);
 
-  const testPlayVoice = (agentName: string, voiceName: string) => {
-    if (typeof window === 'undefined' || !window.speechSynthesis) return;
-
-    if (testSpeaking === agentName) {
-      window.speechSynthesis.cancel();
-      setTestSpeaking(null);
+  const testPlayVoice = (agentId: string, agentName: string, voiceName: string, stylePrompt?: string) => {
+    const speakerId = `roster:${agentId}`;
+    if (playback.speakerId === speakerId && playback.status !== 'idle') {
+      stopSpeakingPersona();
       return;
     }
-
-    window.speechSynthesis.cancel();
-    const v = voiceByName(voiceName);
-    const utterance = new SpeechSynthesisUtterance(
-      `Hello, I am ${agentName}. Ready to assist with sovereign execution and multimodal voice interaction.`
-    );
-    utterance.pitch = v.pitch;
-    utterance.rate = v.rate;
-
-    const voices = window.speechSynthesis.getVoices();
-    const hit = voices.find((sv) =>
-      v.speechSynthMatch.some((m) => sv.name.toLowerCase().includes(m.toLowerCase()))
-    );
-    if (hit) utterance.voice = hit;
-
-    utterance.onend = () => setTestSpeaking(null);
-    utterance.onerror = () => setTestSpeaking(null);
-
-    setTestSpeaking(agentName);
-    window.speechSynthesis.speak(utterance);
+    void speakAsPersona({
+      speakerId,
+      text: `Hello, I am ${agentName}. Ready to collaborate with you using my ${voiceName} voice.`,
+      voiceName,
+      voiceStyle: stylePrompt,
+    });
   };
 
   return (
@@ -236,6 +245,16 @@ export const AgentRosterMCP: React.FC<AgentRosterMCPProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[720px] overflow-y-auto pr-1">
                 {visibleAgents.map((agent) => {
                   const isSelected = agent.id === selectedAgentId;
+                  const override = getAgentIdentityOverride(agent.id);
+                  const identity = resolveAgentPersonaIdentity({
+                    id: agent.id,
+                    name: agent.name,
+                    category: agent.category,
+                    emoji3dId: override?.emoji3dId || agent.emoji3dId,
+                    geminiVoice: override?.voiceName || agent.geminiVoice,
+                  });
+                  const isCardSpeaking =
+                    playback.speakerId === `roster:${agent.id}` && playback.status !== 'idle';
                   return (
                     <div
                       key={agent.id}
@@ -251,8 +270,25 @@ export const AgentRosterMCP: React.FC<AgentRosterMCPProps> = ({
                       }`}
                     >
                       <div>
-                        <div className="flex items-center justify-between">
-                          <AgentAvatar skin={agent.skin} size={32} />
+                        <div className="flex items-center justify-between gap-2">
+                          <div onClick={(e) => e.stopPropagation()}>
+                            <AgentAvatar
+                              skin={agent.skin}
+                              agentId={agent.id}
+                              agentName={agent.name}
+                              emoji3dId={identity.emoji3d.id}
+                              size={38}
+                              speaking={isCardSpeaking}
+                              onClick={() =>
+                                testPlayVoice(
+                                  agent.id,
+                                  agent.name,
+                                  identity.voice.name,
+                                  identity.voice.stylePrompt,
+                                )
+                              }
+                            />
+                          </div>
                           <div className="flex items-center gap-1.5">
                             {agent.wis && (
                               <span className={`rounded border px-1.5 py-0.2 text-[8.5px] font-mono ${
@@ -261,11 +297,29 @@ export const AgentRosterMCP: React.FC<AgentRosterMCPProps> = ({
                                 WIS {agent.wis.toFixed(1)}
                               </span>
                             )}
-                            <span className={`rounded-full border px-2 py-0.5 text-[9px] font-mono ${
-                              isLight ? 'border-rose-200 bg-rose-50 text-slate-700' : 'border-white/10 bg-white/[0.04] text-white/60'
-                            }`}>
-                              {agent.geminiVoice}
-                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                testPlayVoice(
+                                  agent.id,
+                                  agent.name,
+                                  identity.voice.name,
+                                  identity.voice.stylePrompt,
+                                );
+                              }}
+                              title={`Preview ${agent.name}'s ${identity.voice.name} voice`}
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9.5px] font-mono transition ${
+                                isCardSpeaking
+                                  ? 'border-amber-400 bg-amber-500/20 text-amber-600 dark:text-amber-300'
+                                  : isLight
+                                    ? 'border-rose-200 bg-rose-50 text-slate-700 hover:bg-rose-100'
+                                    : 'border-white/10 bg-white/[0.04] text-white/70 hover:bg-white/10'
+                              }`}
+                            >
+                              <Volume2 className="h-2.5 w-2.5" />
+                              {identity.voice.name}
+                            </button>
                           </div>
                         </div>
 
@@ -342,7 +396,26 @@ export const AgentRosterMCP: React.FC<AgentRosterMCPProps> = ({
               }`}>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <AgentAvatar skin={selectedAgent.skin} size={42} />
+                    <AgentAvatar
+                      skin={selectedAgent.skin}
+                      agentId={selectedAgent.id}
+                      agentName={selectedAgent.name}
+                      emoji3dId={selectedIdentity.emoji3d.id}
+                      size={48}
+                      speaking={
+                        (playback.speakerId === `roster:${selectedAgent.id}` ||
+                          playback.speakerId === `preview:roster-picker:${selectedAgent.id}`) &&
+                        playback.status !== 'idle'
+                      }
+                      onClick={() =>
+                        testPlayVoice(
+                          selectedAgent.id,
+                          selectedAgent.name,
+                          selectedIdentity.voice.name,
+                          selectedIdentity.voice.stylePrompt,
+                        )
+                      }
+                    />
                     <div>
                       <h2 className={`font-display text-base font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
                         {selectedAgent.name}
@@ -367,30 +440,85 @@ export const AgentRosterMCP: React.FC<AgentRosterMCPProps> = ({
                   </div>
                 )}
 
-                {/* Gemini Live Voice Badge & Test Trigger */}
-                <div className={`mt-3 rounded-xl border p-3.5 flex items-center justify-between ${
+                {/* 3D Emoji & Gemini Live Voice Controls */}
+                <div className={`mt-3 rounded-xl border p-3.5 space-y-2.5 ${
                   isLight ? 'border-rose-100 bg-rose-50/40 text-slate-800' : 'border-white/8 bg-black/30'
                 }`}>
-                  <div>
-                    <p className={`text-[10px] uppercase tracking-wider ${isLight ? 'text-slate-500' : 'text-white/40'}`}>Gemini Live Voice</p>
-                    <p className={`text-xs font-semibold mt-0.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                      {voiceMeta.name} ({voiceMeta.gender} · {voiceMeta.timbre})
-                    </p>
-                    <p className={`text-[10.5px] ${isLight ? 'text-slate-600' : 'text-white/50'}`}>{voiceMeta.description}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className={`text-[10px] uppercase tracking-wider ${isLight ? 'text-slate-500' : 'text-white/40'}`}>
+                        3D Emoji & Gemini Voice
+                      </p>
+                      <p className={`text-xs font-semibold mt-0.5 truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {selectedIdentity.emoji3d.emoji} {selectedIdentity.emoji3d.label} · {selectedIdentity.voice.name} ({selectedIdentity.voice.timbre})
+                      </p>
+                      <p className={`text-[10.5px] ${isLight ? 'text-slate-600' : 'text-white/50'}`}>
+                        {selectedIdentity.voice.description}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          testPlayVoice(
+                            selectedAgent.id,
+                            selectedAgent.name,
+                            selectedIdentity.voice.name,
+                            selectedIdentity.voice.stylePrompt,
+                          )
+                        }
+                        className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
+                          playback.speakerId === `roster:${selectedAgent.id}` && playback.status !== 'idle'
+                            ? 'border-amber-400 bg-amber-500 text-white'
+                            : isLight
+                              ? 'border-rose-200 bg-white text-slate-700 hover:bg-rose-50'
+                              : 'border-white/15 bg-white/5 text-white hover:bg-white/15'
+                        }`}
+                        title="Preview Agent Voice"
+                      >
+                        {playback.speakerId === `roster:${selectedAgent.id}` && playback.status !== 'idle' ? (
+                          <Square className="h-3.5 w-3.5 fill-current" />
+                        ) : (
+                          <Volume2 className="h-4 w-4" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowIdentityPicker((v) => !v)}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[10.5px] font-semibold transition ${
+                          showIdentityPicker
+                            ? isLight
+                              ? 'border-amber-500 bg-amber-50 text-amber-800'
+                              : 'border-amber-400 bg-amber-500/20 text-amber-200'
+                            : isLight
+                              ? 'border-rose-200 bg-white text-slate-700 hover:bg-rose-50'
+                              : 'border-white/15 bg-white/5 text-white/80 hover:bg-white/15'
+                        }`}
+                      >
+                        <Sliders className="inline h-3 w-3 mr-1" />
+                        {showIdentityPicker ? 'Done' : 'Customize 3D & Voice'}
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    onClick={() => testPlayVoice(selectedAgent.name, selectedAgent.geminiVoice)}
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition ${
-                      isLight
-                        ? 'border-rose-200 bg-white text-slate-700 hover:bg-rose-50'
-                        : 'border-white/15 bg-white/5 text-white hover:bg-white/15'
-                    }`}
-                    title="Test Voice Sample"
-                  >
-                    <Volume2
-                      className={`h-4 w-4 ${testSpeaking === selectedAgent.name ? 'text-rose-500 animate-pulse' : ''}`}
+
+                  {showIdentityPicker && (
+                    <PersonaIdentityPicker
+                      speakerId={`roster-picker:${selectedAgent.id}`}
+                      personaName={selectedAgent.name}
+                      emoji3dId={selectedIdentity.emoji3d.id}
+                      voiceName={selectedIdentity.voice.name}
+                      isLight={isLight}
+                      compact
+                      onChangeEmoji3d={(emoji3dId) => {
+                        updateAgentIdentity(selectedAgent.id, { emoji3dId });
+                        setIdentityRev((r) => r + 1);
+                      }}
+                      onChangeVoice={(voiceName) => {
+                        updateAgentIdentity(selectedAgent.id, { voiceName });
+                        setIdentityRev((r) => r + 1);
+                      }}
                     />
-                  </button>
+                  )}
                 </div>
 
                 {/* System Prompt */}

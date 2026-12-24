@@ -281,7 +281,7 @@ const CarolShell: React.FC = () => {
                   : 'text-white/60 hover:text-white'
               }`}
             >
-              <Workflow className="h-3 w-3" /> Workflows
+              <Workflow className="h-3 w-3" /> Pacers
             </button>
             <button
               onClick={() => {

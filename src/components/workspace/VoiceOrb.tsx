@@ -139,7 +139,7 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({
         >
           <LiveWaveformIndicator mode="compact" voiceName={voiceMeta.name} isLight={isLight} />
           <span className="text-[10px] font-bold tracking-wider uppercase text-[var(--m-accent-soft)]">
-            {engineState === 'speaking' ? 'Aoede' : 'Live Wave'}
+            {engineState === 'speaking' ? voiceMeta.name : 'Live Wave'}
           </span>
         </button>
       )}

@@ -26,7 +26,7 @@ type TabId = 'chat' | 'workflows' | 'sandbox' | 'roster' | 'ledger' | 'canvas' |
 
 const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: 'chat', label: 'Desk', icon: MessagesSquare },
-  { id: 'workflows', label: 'Workflows', icon: Workflow },
+  { id: 'workflows', label: 'Pacers', icon: Workflow },
   { id: 'sandbox', label: 'Browser Sandbox', icon: Monitor },
   { id: 'roster', label: 'Agent Studio', icon: Users },
   { id: 'ledger', label: 'Memory & Soul', icon: Shield },

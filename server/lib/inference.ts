@@ -2,6 +2,8 @@ import { GoogleGenAI, Type } from '@google/genai';
 
 // Lazy Google GenAI Client
 let genAIClient: GoogleGenAI | null = null;
+let audioGenAIClient: GoogleGenAI | null = null;
+
 export function getGenAI(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return null;
@@ -16,6 +18,23 @@ export function getGenAI(): GoogleGenAI | null {
     });
   }
   return genAIClient;
+}
+
+export function getAudioGenAI(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+  if (!audioGenAIClient) {
+    audioGenAIClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return audioGenAIClient;
 }
 
 // Tool Definitions for cloud-native workspace actions

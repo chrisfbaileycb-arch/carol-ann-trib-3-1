@@ -1,24 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Send, Sparkles, Bot, User, CheckCircle2, AlertCircle, Clock,
-  ArrowRight, Play, Volume2, ShieldCheck, ChevronRight, CornerDownLeft,
+  ArrowRight, Play, Volume2, VolumeX, Square, Sliders, ShieldCheck, ChevronRight, CornerDownLeft,
   Calendar, ShoppingBag, Edit3, Check, Zap, XCircle, X, Shield, ExternalLink,
   UploadCloud, Plus
 } from 'lucide-react';
 import type { ConversationMessage, HydrateFormAction, UserProfile, ChatAttachment, MemoryEntry } from '@/data/schemas';
-import { AGENT_PRESETS, voiceByName } from '@/data/agents';
+import { AGENT_PRESETS } from '@/data/agents';
 import { isLightTheme } from '@/data/intake';
 import {
   getAgentExecutionProfile,
   partitionMemoriesForAgent,
-  SUB_AGENTS_COCKPIT
 } from '@/lib/agentRunner';
 import WatermarkLayer from '@/components/workspace/WatermarkLayer';
 import { useCarol } from '@/contexts/CarolContext';
 import AgentAvatar from '@/components/agents/AgentAvatar';
+import { PersonaIdentityPicker } from '@/components/common/PersonaIdentityPicker';
 import VoiceOrb from '@/components/workspace/VoiceOrb';
 import LiveWaveformIndicator from '@/components/voice/LiveWaveformIndicator';
 import { liveAudioEngine, type LiveAudioState } from '@/lib/geminiLiveAudio';
+import { AGENTS_UPDATED_EVENT, updateAgentIdentity } from '@/lib/agentStore';
+import { getVoicePersona } from '@/lib/personaIdentity';
+import { speakAsPersona, stopSpeakingPersona, useVoicePlayback } from '@/lib/voiceSpeaker';
 import {
   AttachmentPlusMenu,
   StagedAttachmentsBar,
@@ -80,20 +83,38 @@ export const DialogueCanvas: React.FC<DialogueCanvasProps> = ({
     setStagedAttachments((prev) => [...prev, newAttachment]);
   };
   const [isDraggingOver, setIsDraggingOver] = useState(false);
-  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [liveAudioState, setLiveAudioState] = useState<LiveAudioState>(liveAudioEngine.getState());
+  const [showIdentityPicker, setShowIdentityPicker] = useState(false);
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  const [identityRev, setIdentityRev] = useState(0);
+  const playback = useVoicePlayback();
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const lastSpokenIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const onUpdated = () => setIdentityRev((r) => r + 1);
+    window.addEventListener(AGENTS_UPDATED_EVENT, onUpdated);
+    return () => window.removeEventListener(AGENTS_UPDATED_EVENT, onUpdated);
+  }, []);
+
+  void identityRev;
 
   const carol = useCarol();
   const execProfile = getAgentExecutionProfile(activeAgentId);
   const partitionInfo = partitionMemoriesForAgent(activeAgentId, memories || carol.memories || []);
   const currentAgent = AGENT_PRESETS.find((a) => a.id === activeAgentId) ?? AGENT_PRESETS[0];
-  const geminiVoice = voiceByName(execProfile.voice.geminiVoice);
+  const headerSpeakerId = `dialogue-header:${execProfile.id}`;
+  const isHeaderSpeaking =
+    liveAudioState === 'speaking' ||
+    (playback.status !== 'idle' &&
+      (playback.speakerId === headerSpeakerId ||
+        playback.speakerId === `preview:desk-picker:${execProfile.id}` ||
+        Boolean(playback.speakerId?.startsWith('dialogue:'))));
 
   // Auto-scroll to bottom of conversation
   useEffect(() => {
@@ -102,12 +123,26 @@ export const DialogueCanvas: React.FC<DialogueCanvasProps> = ({
     }
   }, [messages, isProcessing, stagedAttachments]);
 
+  // Auto-speak incoming assistant replies when enabled
+  useEffect(() => {
+    if (!autoSpeak || messages.length === 0) return;
+    const latest = messages[messages.length - 1];
+    if (latest.role !== 'assistant' || latest.id === lastSpokenIdRef.current) return;
+    lastSpokenIdRef.current = latest.id;
+    const msgProfile = getAgentExecutionProfile(latest.agentId || activeAgentId);
+    const voicePersona = getVoicePersona(msgProfile.voice.geminiVoice);
+    void speakAsPersona({
+      speakerId: `dialogue:${latest.id}`,
+      text: latest.content,
+      voiceName: voicePersona.name,
+      voiceStyle: voicePersona.stylePrompt,
+    });
+  }, [autoSpeak, messages, activeAgentId]);
+
   // Cancel any active speech when switching sub-agents
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-      setSpeakingMsgId(null);
-    }
+    stopSpeakingPersona();
+    setShowIdentityPicker(false);
   }, [activeAgentId]);
 
   // Synchronize Gemini Live voice orchestrator state
@@ -190,31 +225,26 @@ export const DialogueCanvas: React.FC<DialogueCanvasProps> = ({
     }
   };
 
-  const speakMessage = (msgId: string, text: string) => {
-    if (typeof window === 'undefined' || !window.speechSynthesis) return;
+  const speakMessage = (msgId: string, text: string, voiceNameOverride?: string) => {
+    const voicePersona = getVoicePersona(voiceNameOverride || execProfile.voice.geminiVoice);
+    void speakAsPersona({
+      speakerId: `dialogue:${msgId}`,
+      text,
+      voiceName: voicePersona.name,
+      voiceStyle: voicePersona.stylePrompt,
+      toggle: true,
+    });
+  };
 
-    if (speakingMsgId === msgId) {
-      window.speechSynthesis.cancel();
-      setSpeakingMsgId(null);
-      return;
-    }
-
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = execProfile.voice.rate;
-    utterance.pitch = execProfile.voice.pitch;
-
-    const voices = window.speechSynthesis.getVoices();
-    const hit = voices.find((v) =>
-      execProfile.voice.speechSynthMatches.some((m) => v.name.toLowerCase().includes(m.toLowerCase()))
-    );
-    if (hit) utterance.voice = hit;
-
-    utterance.onend = () => setSpeakingMsgId(null);
-    utterance.onerror = () => setSpeakingMsgId(null);
-
-    setSpeakingMsgId(msgId);
-    window.speechSynthesis.speak(utterance);
+  const handleHeaderVoicePreview = () => {
+    const voicePersona = getVoicePersona(execProfile.voice.geminiVoice);
+    void speakAsPersona({
+      speakerId: headerSpeakerId,
+      text: `Hi, I am ${execProfile.name}. ${voicePersona.previewLine}`,
+      voiceName: voicePersona.name,
+      voiceStyle: voicePersona.stylePrompt,
+      toggle: true,
+    });
   };
 
   return (
@@ -278,33 +308,118 @@ export const DialogueCanvas: React.FC<DialogueCanvasProps> = ({
       />
 
       {/* Dialogue Canvas Top Banner */}
-      <div className={`flex shrink-0 items-center justify-between border-b px-4 py-2.5 backdrop-blur-md gap-3 ${
+      <div className={`shrink-0 border-b backdrop-blur-md ${
         isLight ? 'border-rose-200/60 bg-white/75' : 'border-white/8 bg-zinc-950/60'
       }`}>
-        <div className="flex items-center gap-3 min-w-0">
-          <AgentAvatar skin={execProfile.skin || currentAgent.skin} size={32} />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className={`font-display text-base font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                {execProfile.name}
-              </span>
-              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-mono font-medium ${
-                isLight ? 'border-rose-200 bg-rose-50/70 text-slate-700' : 'border-white/15 bg-white/[0.06] text-white/80'
-              }`} title={execProfile.voice.timbre}>
-                Voice: {execProfile.voice.geminiVoice}
-              </span>
-              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-mono font-medium flex items-center gap-1 ${
-                isLight ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800' : 'border-emerald-500/25 bg-emerald-950/30 text-emerald-300'
-              }`} title={partitionInfo.partitionDescription}>
-                <ShieldCheck className="h-3 w-3" />
-                {partitionInfo.partitionName} · {partitionInfo.totalCount} {partitionInfo.totalCount === 1 ? 'memory' : 'memories'}
-              </span>
+        <div className="flex items-center justify-between px-4 py-2.5 gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <AgentAvatar
+              skin={execProfile.skin || currentAgent.skin}
+              agentId={execProfile.id}
+              agentName={execProfile.name}
+              emoji3dId={execProfile.emoji3dId}
+              size={38}
+              speaking={isHeaderSpeaking}
+              listening={liveAudioState === 'listening'}
+              thinking={isProcessing}
+              onClick={handleHeaderVoicePreview}
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className={`font-display text-base font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                  {execProfile.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleHeaderVoicePreview}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-mono font-medium transition ${
+                    isHeaderSpeaking
+                      ? 'border-amber-400 bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                      : isLight
+                        ? 'border-rose-200 bg-rose-50/70 text-slate-700 hover:bg-rose-100'
+                        : 'border-white/15 bg-white/[0.06] text-white/80 hover:bg-white/15'
+                  }`}
+                  title={`Click to hear ${execProfile.name} (${execProfile.voice.timbre})`}
+                >
+                  {isHeaderSpeaking ? (
+                    <Square className="h-2.5 w-2.5 fill-current" />
+                  ) : (
+                    <Volume2 className="h-2.5 w-2.5" />
+                  )}
+                  Voice: {execProfile.voice.geminiVoice}
+                </button>
+                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-mono font-medium flex items-center gap-1 ${
+                  isLight ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800' : 'border-emerald-500/25 bg-emerald-950/30 text-emerald-300'
+                }`} title={partitionInfo.partitionDescription}>
+                  <ShieldCheck className="h-3 w-3" />
+                  {partitionInfo.partitionName} · {partitionInfo.totalCount} {partitionInfo.totalCount === 1 ? 'memory' : 'memories'}
+                </span>
+              </div>
+              <p className={`text-xs truncate ${isLight ? 'text-slate-500' : 'text-white/65'}`}>
+                {execProfile.role}
+              </p>
             </div>
-            <p className={`text-xs truncate ${isLight ? 'text-slate-500' : 'text-white/65'}`}>
-              {execProfile.role}
-            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setAutoSpeak((v) => !v)}
+              title={autoSpeak ? 'Auto-speak replies is ON' : 'Auto-speak replies is OFF'}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                autoSpeak
+                  ? isLight
+                    ? 'border-amber-400 bg-amber-50 text-amber-800'
+                    : 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                  : isLight
+                    ? 'border-rose-200/80 bg-white/80 text-slate-600 hover:text-slate-900'
+                    : 'border-white/12 bg-white/[0.04] text-white/70 hover:text-white'
+              }`}
+            >
+              {autoSpeak ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{autoSpeak ? 'Auto-Speak' : 'Voice Off'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowIdentityPicker((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                showIdentityPicker
+                  ? isLight
+                    ? 'border-rose-400 bg-rose-50 text-rose-800'
+                    : 'border-[var(--m-accent)] bg-[var(--m-accent)]/20 text-white'
+                  : isLight
+                    ? 'border-rose-200/80 bg-white/80 text-slate-700 hover:bg-white'
+                    : 'border-white/12 bg-white/[0.04] text-white/80 hover:bg-white/10'
+              }`}
+            >
+              <Sliders className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Voice &amp; 3D</span>
+            </button>
           </div>
         </div>
+
+        {showIdentityPicker && (
+          <div className={`border-t px-4 py-3 ${isLight ? 'border-rose-200/60 bg-white/90' : 'border-white/8 bg-black/30'}`}>
+            <div className="max-w-2xl">
+              <PersonaIdentityPicker
+                speakerId={`desk-picker:${execProfile.id}`}
+                personaName={execProfile.name}
+                emoji3dId={execProfile.emoji3dId}
+                voiceName={execProfile.voice.geminiVoice}
+                isLight={isLight}
+                compact
+                onChangeEmoji3d={(emoji3dId) => {
+                  updateAgentIdentity(execProfile.id, { emoji3dId });
+                  setIdentityRev((r) => r + 1);
+                }}
+                onChangeVoice={(voiceName) => {
+                  updateAgentIdentity(execProfile.id, { voiceName });
+                  setIdentityRev((r) => r + 1);
+                }}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Messages Scroll Area */}
@@ -328,9 +443,9 @@ export const DialogueCanvas: React.FC<DialogueCanvasProps> = ({
           {/* Render Messages */}
           {messages.map((msg) => {
             const isUser = msg.role === 'user';
-            const msgAgent = msg.agentId
-              ? AGENT_PRESETS.find((a) => a.id === msg.agentId) ?? currentAgent
-              : currentAgent;
+            const msgProfile = getAgentExecutionProfile(msg.agentId || activeAgentId);
+            const isMsgSpeaking =
+              playback.speakerId === `dialogue:${msg.id}` && playback.status !== 'idle';
 
             return (
               <div
@@ -339,7 +454,15 @@ export const DialogueCanvas: React.FC<DialogueCanvasProps> = ({
               >
                 {!isUser && (
                   <div className="shrink-0 pt-0.5">
-                    <AgentAvatar skin={msgAgent.skin} size={32} />
+                    <AgentAvatar
+                      skin={msgProfile.skin}
+                      agentId={msgProfile.id}
+                      agentName={msgProfile.name}
+                      emoji3dId={msgProfile.emoji3dId}
+                      size={36}
+                      speaking={isMsgSpeaking}
+                      onClick={() => speakMessage(msg.id, msg.content, msgProfile.voice.geminiVoice)}
+                    />
                   </div>
                 )}
 
@@ -361,7 +484,7 @@ export const DialogueCanvas: React.FC<DialogueCanvasProps> = ({
                     <span className={`font-semibold uppercase tracking-[0.16em] text-[11px] ${
                       isLight ? 'text-slate-800' : 'text-white/80'
                     }`}>
-                      {isUser ? (profile.name || 'Operator') : msgAgent.name}
+                      {isUser ? (profile.name || 'Operator') : msgProfile.name}
                     </span>
                     <div className="flex items-center gap-2">
                       <span className={`font-mono text-[11px] ${isLight ? 'text-slate-400' : 'text-white/60'}`}>
@@ -369,13 +492,28 @@ export const DialogueCanvas: React.FC<DialogueCanvasProps> = ({
                       </span>
                       {!isUser && (
                         <button
-                          onClick={() => speakMessage(msg.id, msg.content)}
-                          title="Read aloud with Gemini Live Voice"
-                          className={`transition ${isLight ? 'text-slate-400 hover:text-slate-800' : 'text-white/60 hover:text-white'}`}
+                          type="button"
+                          onClick={() => speakMessage(msg.id, msg.content, msgProfile.voice.geminiVoice)}
+                          title={isMsgSpeaking ? 'Stop speaking' : `Read aloud in ${msgProfile.voice.geminiVoice} voice`}
+                          className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium transition ${
+                            isMsgSpeaking
+                              ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+                              : isLight
+                                ? 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                                : 'text-white/60 hover:bg-white/10 hover:text-white'
+                          }`}
                         >
-                          <Volume2
-                            className={`h-3.5 w-3.5 ${speakingMsgId === msg.id ? 'text-[var(--m-accent-soft)] animate-pulse' : ''}`}
-                          />
+                          {isMsgSpeaking ? (
+                            <>
+                              <Square className="h-3 w-3 fill-current" />
+                              <span>Stop</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="h-3.5 w-3.5" />
+                              <span>{msgProfile.voice.geminiVoice}</span>
+                            </>
+                          )}
                         </button>
                       )}
                     </div>
@@ -580,12 +718,19 @@ export const DialogueCanvas: React.FC<DialogueCanvasProps> = ({
           {/* Processing Indicator */}
           {isProcessing && (
             <div className="flex items-center gap-3">
-              <AgentAvatar skin={currentAgent.skin} size={30} />
+              <AgentAvatar
+                skin={execProfile.skin}
+                agentId={execProfile.id}
+                agentName={execProfile.name}
+                emoji3dId={execProfile.emoji3dId}
+                size={34}
+                thinking
+              />
               <div className={`flex items-center gap-2 rounded-2xl border px-4 py-3 text-xs ${
                 isLight ? 'border-rose-200 bg-white/90 text-slate-700 shadow-xs' : 'border-white/12 bg-white/[0.06] text-white/80'
               }`}>
                 <span className="h-2 w-2 animate-ping rounded-full bg-[var(--m-accent)]" />
-                <span>{currentAgent.name} is synthesizing...</span>
+                <span>{execProfile.name} is synthesizing...</span>
               </div>
             </div>
           )}
@@ -639,7 +784,7 @@ export const DialogueCanvas: React.FC<DialogueCanvasProps> = ({
               <LiveWaveformIndicator
                 mode="inline"
                 isLight={isLight}
-                voiceName={currentAgent.geminiVoice}
+                voiceName={execProfile.voice.geminiVoice}
                 onClose={() => liveAudioEngine.stop()}
               />
             </div>
@@ -692,7 +837,8 @@ export const DialogueCanvas: React.FC<DialogueCanvasProps> = ({
                 onTranscript={(transcript) => {
                   setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
                 }}
-                voiceName={currentAgent.geminiVoice}
+                voiceName={execProfile.voice.geminiVoice}
+                isSpeaking={isHeaderSpeaking}
                 disabled={isProcessing}
                 isLight={isLight}
               />

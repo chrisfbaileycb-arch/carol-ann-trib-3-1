@@ -13,12 +13,16 @@ import {
   Wrench,
   Stethoscope,
   Store,
+  Volume2,
 } from 'lucide-react';
 import type {
   BusinessCallCategory,
   BusinessPhoneCallRecord,
   PacerProfile,
 } from '@/data/workflowTypes';
+import { resolvePacerPersonaIdentity } from '@/lib/personaIdentity';
+import { speakAsPersona, useVoicePlayback } from '@/lib/voiceSpeaker';
+import { Emoji3DAvatar } from '@/components/common/Emoji3DAvatar';
 
 interface WorkflowPhoneConciergePanelProps {
   isLight: boolean;
@@ -127,6 +131,7 @@ export const WorkflowPhoneConciergePanel: React.FC<WorkflowPhoneConciergePanelPr
   const [resolvingId, setResolvingId] = useState<string | null>(null);
 
   const selectedPacer = pacers.find((p) => p.id === pacerId) || defaultPacer;
+  const playback = useVoicePlayback();
 
   const applyPreset = (catId: BusinessCallCategory) => {
     setCategory(catId);
@@ -230,12 +235,54 @@ export const WorkflowPhoneConciergePanel: React.FC<WorkflowPhoneConciergePanelPr
               Pick a category preset or enter any local business number. Calls execute from your selected Pacer&apos;s isolated Cloud Computer.
             </p>
           </div>
-          {selectedPacer && (
-            <span className="flex items-center gap-1.5 text-[11px] font-mono opacity-70">
-              <Cpu className="h-3.5 w-3.5 text-[var(--m-accent)]" />
-              {selectedPacer.cloudComputer.instanceId}
-            </span>
-          )}
+          {selectedPacer && (() => {
+            const iden = resolvePacerPersonaIdentity({
+              id: selectedPacer.id,
+              agentId: selectedPacer.archetypeId,
+              name: selectedPacer.name,
+              emoji3dId: selectedPacer.emoji3dId,
+              voiceName: selectedPacer.voiceName,
+            });
+            const spkId = `phone-pacer:${selectedPacer.id}`;
+            const isSpk = playback.speakerId === spkId && playback.status !== 'idle';
+            const speakNow = () =>
+              void speakAsPersona({
+                speakerId: spkId,
+                text: `Hello, this is ${customCallerName.trim() || selectedPacer.name} calling on your behalf. ${iden.voice.previewLine}`,
+                voiceName: iden.voice.name,
+                voiceStyle: selectedPacer.voiceStyle || iden.voice.stylePrompt,
+                toggle: true,
+              });
+            return (
+              <div className="flex items-center gap-2">
+                <Emoji3DAvatar
+                  preset={iden.emoji3d}
+                  size={34}
+                  speaking={isSpk}
+                  onClick={speakNow}
+                  title={`Hear ${selectedPacer.name}'s caller voice (${iden.voice.name})`}
+                />
+                <button
+                  type="button"
+                  onClick={speakNow}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-mono ${
+                    isSpk
+                      ? 'border-amber-500 bg-amber-500 text-white'
+                      : isLight
+                        ? 'border-amber-200 bg-amber-50 text-amber-800'
+                        : 'border-amber-400/30 bg-amber-500/15 text-amber-300'
+                  }`}
+                >
+                  <Volume2 className="h-3 w-3" />
+                  <span>{iden.voice.name}</span>
+                </button>
+                <span className="flex items-center gap-1 text-[11px] font-mono opacity-70">
+                  <Cpu className="h-3.5 w-3.5 text-[var(--m-accent)]" />
+                  {selectedPacer.cloudComputer.instanceId}
+                </span>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Category Quick Presets */}

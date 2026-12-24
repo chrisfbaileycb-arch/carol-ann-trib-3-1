@@ -6,6 +6,9 @@
  */
 
 import type { AgentRun, ActionLogEntry, RunStatus, MemoryEntry, UserProfile } from '@/data/schemas';
+import { AGENT_PRESETS } from '@/data/agents';
+import { getAgentIdentityOverride, loadAgents } from '@/lib/agentStore';
+import { resolveAgentPersonaIdentity } from '@/lib/personaIdentity';
 import { DISPATCH_CHAINS } from './browserAgent';
 import { uid } from './memoryStore';
 
@@ -19,8 +22,9 @@ export interface SubAgentExecutionProfile {
   role: string;
   category: string;
   systemPersona: string;
+  emoji3dId: string;
   voice: {
-    geminiVoice: 'Aoede' | 'Kore' | 'Puck' | 'Charon' | 'Fenrir' | 'Zephyr';
+    geminiVoice: string;
     pitch: number;
     rate: number;
     timbre: string;
@@ -36,7 +40,7 @@ export interface SubAgentExecutionProfile {
   skin: {
     body: [string, string];
     hat: string;
-    prop: 'halo' | 'bow' | 'cap' | 'visor' | 'glasses';
+    prop: 'halo' | 'bow' | 'cap' | 'visor' | 'glasses' | 'hat' | 'headset';
   };
 }
 
@@ -46,14 +50,15 @@ export const SUB_AGENTS_COCKPIT: Record<string, SubAgentExecutionProfile> = {
     name: 'Carol Ann',
     role: 'Sovereign Executive Orchestrator',
     category: 'Executive Orchestration',
+    emoji3dId: 'radiant-star',
     systemPersona: `You are Carol Ann, the calm, radiant executive anchor for this sovereign lifestyle workspace.
 You guide high-level executive decisions, day rhythms, calm focus blocks, and compassionate multi-agent orchestration.
 You communicate with quiet luxury, emotional intelligence, and unwavering steadiness. Keep turns concise, thoughtful, and action-oriented.`,
     voice: {
       geminiVoice: 'Aoede',
-      pitch: 1.02,
-      rate: 1.0,
-      timbre: 'Warm, balanced executive soprano with serene resonance',
+      pitch: 1.03,
+      rate: 0.96,
+      timbre: 'Warm & Melodic',
       speechSynthMatches: ['Samantha', 'Victoria', 'Karen', 'Google US English'],
     },
     memoryPartition: {
@@ -75,14 +80,15 @@ You communicate with quiet luxury, emotional intelligence, and unwavering steadi
     name: 'Archivist',
     role: 'Memory & Record Keeper',
     category: 'Memory Ledger',
+    emoji3dId: 'owl-archivist',
     systemPersona: `You are Archivist, a meticulous and privacy-preserving record keeper.
 You organize the operator's private memory ledger, recall past commitments and facts without assumptions, and help structure long-term records. Never invent memories or assume facts not documented in the ledger.`,
     voice: {
       geminiVoice: 'Kore',
-      pitch: 0.98,
-      rate: 0.96,
-      timbre: 'Calm, measured, articulate, and thoughtful',
-      speechSynthMatches: ['Moira', 'Tessa', 'Fiona', 'en-GB'],
+      pitch: 1.07,
+      rate: 1.01,
+      timbre: 'Crisp & Precise',
+      speechSynthMatches: ['Zira', 'Moira', 'Tessa', 'Google UK English Female'],
     },
     memoryPartition: {
       key: 'records',
@@ -103,14 +109,15 @@ You organize the operator's private memory ledger, recall past commitments and f
     name: 'Muse',
     role: 'Creative Reflection & Writing Companion',
     category: 'Creative Reflection',
+    emoji3dId: 'muse-palette',
     systemPersona: `You are Muse, a patient and poetic creative companion.
 You invite meaningful reflection, prompt journaling, assist with expressive letters of gratitude, and nurture aesthetic vision. Focus on deep presence, literary elegance, and authentic creative expression.`,
     voice: {
       geminiVoice: 'Puck',
-      pitch: 1.08,
-      rate: 0.98,
-      timbre: 'Expressive, lyrical, gentle, and warm',
-      speechSynthMatches: ['Zira', 'Nicky', 'en-AU', 'Google UK English Female'],
+      pitch: 1.14,
+      rate: 1.06,
+      timbre: 'Lively & Expressive',
+      speechSynthMatches: ['Alex', 'Fred', 'Google UK English Male', 'Jenny'],
     },
     memoryPartition: {
       key: 'reflection',
@@ -131,14 +138,15 @@ You invite meaningful reflection, prompt journaling, assist with expressive lett
     name: 'Keeper',
     role: 'Household & Family Coordinator',
     category: 'Household Logistics',
+    emoji3dId: 'keeper-shield',
     systemPersona: `You are Keeper, an organized, proactive household logistics coordinator.
 You coordinate family routines, home care, errands, grocery staging, and shared household calendars without adding mental clutter. You provide clarity, practical lists, and calm relief.`,
     voice: {
       geminiVoice: 'Charon',
-      pitch: 0.94,
-      rate: 1.02,
-      timbre: 'Grounded, reassuring, steady, and capable',
-      speechSynthMatches: ['Daniel', 'Oliver', 'Arthur', 'en-GB-Wavenet-B'],
+      pitch: 0.84,
+      rate: 0.93,
+      timbre: 'Deep & Grounded',
+      speechSynthMatches: ['Daniel', 'Tom', 'Google UK English Male', 'David'],
     },
     memoryPartition: {
       key: 'household',
@@ -159,14 +167,15 @@ You coordinate family routines, home care, errands, grocery staging, and shared 
     name: 'Coach',
     role: 'Wellness & Conditioning Guide',
     category: 'Wellness & Vitality',
+    emoji3dId: 'coach-bolt',
     systemPersona: `You are Coach, an evidence-based physical conditioning and wellness mentor.
 You support strength training, cardiovascular health, sleep hygiene, nutrition habits, and recovery balance. You communicate with disciplined encouragement, honest accountability, and zero toxic hustle.`,
     voice: {
       geminiVoice: 'Fenrir',
-      pitch: 1.0,
+      pitch: 0.93,
       rate: 1.08,
-      timbre: 'Crisp, motivating, direct, and invigorating',
-      speechSynthMatches: ['Alex', 'Fred', 'en-US-Wavenet-D', 'Google US English Male'],
+      timbre: 'Driven & Bold',
+      speechSynthMatches: ['Aaron', 'Gordon', 'Arthur', 'Guy'],
     },
     memoryPartition: {
       key: 'wellness',
@@ -183,11 +192,84 @@ You support strength training, cardiovascular health, sleep hygiene, nutrition h
   },
 };
 
+function partitionForCategory(category?: string): SubAgentExecutionProfile['memoryPartition'] {
+  if (category === 'wellness') return SUB_AGENTS_COCKPIT.coach.memoryPartition;
+  if (category === 'family' || category === 'appointments') return SUB_AGENTS_COCKPIT.keeper.memoryPartition;
+  if (category === 'design' || category === 'custom') return SUB_AGENTS_COCKPIT.muse.memoryPartition;
+  if (category === 'work' || category === 'cloud-infra' || category === 'ai-multimodal') {
+    return SUB_AGENTS_COCKPIT.archivist.memoryPartition;
+  }
+  return SUB_AGENTS_COCKPIT['carol-anchor'].memoryPartition;
+}
+
 /**
- * Resolves execution profile for a given agent identifier
+ * Resolves execution profile for ANY agent identifier (core, 100+ specialists, or custom)
+ * with live user-customized 3D Emoji and Voice overrides applied.
  */
 export function getAgentExecutionProfile(agentId: string): SubAgentExecutionProfile {
-  return SUB_AGENTS_COCKPIT[agentId] || SUB_AGENTS_COCKPIT['carol-anchor'];
+  const override = typeof window !== 'undefined' ? getAgentIdentityOverride(agentId) : null;
+  const cockpit = SUB_AGENTS_COCKPIT[agentId];
+  if (cockpit) {
+    const identity = resolveAgentPersonaIdentity({
+      id: cockpit.id,
+      name: cockpit.name,
+      category: cockpit.category,
+      emoji3dId: override?.emoji3dId || cockpit.emoji3dId,
+      voiceName: override?.voiceName || cockpit.voice.geminiVoice,
+    });
+    return {
+      ...cockpit,
+      emoji3dId: identity.emoji3d.id,
+      voice: {
+        geminiVoice: identity.voice.name,
+        pitch: identity.voice.pitch,
+        rate: identity.voice.rate,
+        timbre: identity.voice.timbre,
+        speechSynthMatches: identity.voice.speechSynthMatch,
+      },
+    };
+  }
+
+  const preset = AGENT_PRESETS.find((a) => a.id === agentId);
+  const custom = !preset && typeof window !== 'undefined'
+    ? loadAgents().find((a) => a.id === agentId)
+    : undefined;
+  const source = preset || custom;
+
+  if (source) {
+    const identity = resolveAgentPersonaIdentity({
+      id: source.id,
+      name: source.name,
+      category: source.category,
+      emoji3dId: override?.emoji3dId || source.emoji3dId,
+      geminiVoice: 'geminiVoice' in source ? source.geminiVoice : undefined,
+      voiceKey: 'voiceKey' in source ? source.voiceKey : undefined,
+      voiceName: override?.voiceName,
+    });
+    return {
+      id: source.id,
+      name: source.name,
+      role: source.role,
+      category: source.category,
+      emoji3dId: identity.emoji3d.id,
+      systemPersona:
+        'systemPrompt' in source && source.systemPrompt
+          ? source.systemPrompt
+          : `You are ${source.name}, ${source.role}. ${source.blurb}`,
+      voice: {
+        geminiVoice: identity.voice.name,
+        pitch: identity.voice.pitch,
+        rate: identity.voice.rate,
+        timbre: identity.voice.timbre,
+        speechSynthMatches: identity.voice.speechSynthMatch,
+      },
+      memoryPartition: partitionForCategory(source.category),
+      starters: source.starters?.length ? source.starters : SUB_AGENTS_COCKPIT['carol-anchor'].starters,
+      skin: source.skin,
+    };
+  }
+
+  return SUB_AGENTS_COCKPIT['carol-anchor'];
 }
 
 /**

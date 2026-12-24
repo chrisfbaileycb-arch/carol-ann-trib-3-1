@@ -2,6 +2,7 @@ import type { Server as HttpServer, IncomingMessage } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { getAdminBackend } from '../lib/firebaseAdmin.ts';
 import { getGenAI, ANCHOR_SYSTEM_INSTRUCTION } from '../lib/inference.ts';
+import { normalizeVoiceName } from '../../src/lib/personaIdentity.ts';
 import { GoogleGenAI, Modality, type LiveServerMessage } from '@google/genai';
 
 export function attachLiveVoice(server: HttpServer, customBackend?: ReturnType<typeof getAdminBackend>) {
@@ -21,9 +22,10 @@ export function attachLiveVoice(server: HttpServer, customBackend?: ReturnType<t
   });
 
   wss.on('connection', async (clientWs: WebSocket, req: IncomingMessage) => {
-      // wss://host/api/gemini/live?token=<idToken>
+      // wss://host/api/gemini/live?token=<idToken>&voice=<voiceName>
       const wsUrl = new URL(req.url || '/', 'http://localhost');
       const wsToken = wsUrl.searchParams.get('token');
+      const requestedVoice = normalizeVoiceName(wsUrl.searchParams.get('voice'));
       const backend = customBackend !== undefined ? customBackend : getAdminBackend();
       let wsAuthed = false;
       if (wsToken && backend?.auth) {
@@ -57,7 +59,7 @@ export function attachLiveVoice(server: HttpServer, customBackend?: ReturnType<t
           config: {
             responseModalities: [Modality.AUDIO],
             speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } },
+              voiceConfig: { prebuiltVoiceConfig: { voiceName: requestedVoice } },
             },
             systemInstruction: ANCHOR_SYSTEM_INSTRUCTION,
           },
@@ -83,7 +85,7 @@ export function attachLiveVoice(server: HttpServer, customBackend?: ReturnType<t
             JSON.stringify({
               type: 'connected',
               model: 'gemini-3.1-flash-live-preview',
-              voice: 'Aoede',
+              voice: requestedVoice,
               status: 'ready',
             })
           );

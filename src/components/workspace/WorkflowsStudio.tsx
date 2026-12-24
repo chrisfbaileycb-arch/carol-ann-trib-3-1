@@ -2,8 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Workflow, Play, Plus, Upload, Download, Copy, Trash2, Edit3,
   Power, Zap, Clock, Webhook, Eye, FileText, Activity, ShieldAlert,
-  Loader2, Sparkles, CheckCircle2, Cpu, PhoneCall, MessageSquare, Sliders
+  Loader2, Sparkles, CheckCircle2, Cpu, PhoneCall, MessageSquare, Sliders, Volume2
 } from 'lucide-react';
+import { resolvePacerPersonaIdentity } from '@/lib/personaIdentity';
+import { speakAsPersona, useVoicePlayback } from '@/lib/voiceSpeaker';
+import { Emoji3DAvatar } from '@/components/common/Emoji3DAvatar';
 import type { UserProfile } from '@/data/schemas';
 import { isLightTheme } from '@/data/intake';
 import {
@@ -37,6 +40,7 @@ import {
   replayWorkflowSavedStep,
   resolveWorkflowApproval,
   runWorkflowRoutineNow,
+  sendDirectPacerMessage,
   sendRoutinePacerMessage,
   simulateWorkflowWebhook,
   subscribeWorkflowEvents,
@@ -75,6 +79,7 @@ function formatScheduleLabel(routine: WorkflowRoutine): string {
 
 export const WorkflowsStudio: React.FC<WorkflowsStudioProps> = ({ profile }) => {
   const isLight = isLightTheme(profile);
+  const voicePlayback = useVoicePlayback();
 
   const [subView, setSubView] = useState<SubView>('routines');
   const [state, setState] = useState<WorkflowWorkspaceState | null>(null);
@@ -87,6 +92,7 @@ export const WorkflowsStudio: React.FC<WorkflowsStudioProps> = ({ profile }) => 
   const [showTemplates, setShowTemplates] = useState(false);
   const [runningRoutineId, setRunningRoutineId] = useState<string | null>(null);
   const [chatRoutineId, setChatRoutineId] = useState<string | null>(null);
+  const [chatPacerId, setChatPacerId] = useState<string | null>(null);
   const [selectedSkillPacerId, setSelectedSkillPacerId] = useState<string | null>(null);
 
   const flashBanner = useCallback((text: string, kind: 'info' | 'error' = 'info') => {
@@ -212,6 +218,22 @@ export const WorkflowsStudio: React.FC<WorkflowsStudioProps> = ({ profile }) => 
         });
         return;
       }
+      if (ev.type === 'pacer.chat.message') {
+        setState((prev) => {
+          if (!prev) return prev;
+          const existingChats = prev.pacerChats || {};
+          const list = existingChats[ev.message.pacerId] || [];
+          if (list.some((m) => m.id === ev.message.id)) return prev;
+          return {
+            ...prev,
+            pacerChats: {
+              ...existingChats,
+              [ev.message.pacerId]: [...list, ev.message].slice(-60),
+            },
+          };
+        });
+        return;
+      }
       if (ev.type === 'state.changed') {
         void refreshState();
       }
@@ -303,7 +325,7 @@ export const WorkflowsStudio: React.FC<WorkflowsStudioProps> = ({ profile }) => 
   );
 
   const navItems: Array<{ id: SubView; label: string; icon: React.ElementType; count?: number; alert?: boolean }> = [
-    { id: 'routines', label: 'Workflows', icon: Workflow, count: state?.routines.length },
+    { id: 'routines', label: 'Pacer Workflows', icon: Workflow, count: state?.routines.length },
     { id: 'pacers', label: 'Pacers & Cloud VMs', icon: Cpu, count: state?.pacers.length },
     { id: 'skills', label: 'Pacer Skills', icon: Sliders, count: PACER_ACTION_SKILLS.length },
     {
@@ -340,10 +362,10 @@ export const WorkflowsStudio: React.FC<WorkflowsStudioProps> = ({ profile }) => 
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="font-display text-lg font-semibold tracking-tight">
-              Workflows &amp; Pacers Studio
+              Pacers Studio
             </h1>
             <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-white/55'}`}>
-              Each Pacer runs on its own isolated Cloud Computer, communicates with you directly inside each workflow, and calls local businesses with zero payment access (mandatory payment handoff gate).
+              Every Pacer runs on its own isolated Cloud Computer, communicates directly from desktop or Phone Remote with its own 3D emoji and Gemini voice, and enforces zero payment access.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -524,28 +546,80 @@ export const WorkflowsStudio: React.FC<WorkflowsStudioProps> = ({ profile }) => 
                       const agent = WORKFLOW_AGENT_OPTIONS.find((a) => a.id === rt.botId);
                       const displayPacerName = rt.pacerName || pacer?.name || agent?.name || rt.botId;
                       const chatCount = (state.routineChats[rt.id] || []).length;
+                      const pacerIdentity = resolvePacerPersonaIdentity({
+                        id: pacer?.id,
+                        agentId: pacer?.archetypeId || rt.botId,
+                        name: displayPacerName,
+                        emoji3dId: rt.pacerEmoji3dId || pacer?.emoji3dId,
+                        voiceName: rt.pacerVoiceName || pacer?.voiceName,
+                      });
+                      const routineSpeakerId = `routine-pacer:${rt.id}`;
+                      const isRoutinePacerSpeaking =
+                        voicePlayback.speakerId === routineSpeakerId &&
+                        voicePlayback.status !== 'idle';
                       return (
                         <div key={rt.id} className={`${cardCls} p-5 space-y-3.5`}>
                           <div className="flex flex-wrap items-start justify-between gap-4">
-                            <div className="min-w-0 flex-1 space-y-1">
-                              <div className="flex flex-wrap items-center gap-2.5">
-                                <h3 className="text-sm font-semibold">{rt.name}</h3>
-                                <span
-                                  className={`text-[11px] font-mono font-semibold ${
-                                    rt.enabled ? 'text-emerald-500' : isLight ? 'text-slate-400' : 'text-white/40'
-                                  }`}
-                                >
-                                  {rt.enabled ? '● Active' : '○ Paused'}
-                                </span>
-                                <span className={`text-[11px] font-mono ${isLight ? 'text-slate-600' : 'text-white/65'}`}>
-                                  · Pacer: <strong className="font-semibold">{displayPacerName}</strong>
-                                  {pacer ? ` (${pacer.cloudComputer.instanceId})` : ''}
-                                  {rt.target === 'room-goal' ? ' · Multi-Pacer Room' : ''}
-                                </span>
+                            <div className="flex items-start gap-3 min-w-0 flex-1">
+                              <Emoji3DAvatar
+                                preset={pacerIdentity.emoji3d}
+                                size={44}
+                                speaking={isRoutinePacerSpeaking}
+                                active={rt.enabled}
+                                onClick={() =>
+                                  void speakAsPersona({
+                                    speakerId: routineSpeakerId,
+                                    text: `Hi, I am ${displayPacerName}, assigned to ${rt.name}. ${pacerIdentity.voice.previewLine}`,
+                                    voiceName: pacerIdentity.voice.name,
+                                    voiceStyle: pacer?.voiceStyle || pacerIdentity.voice.stylePrompt,
+                                    toggle: true,
+                                  })
+                                }
+                                title={`Click to hear ${displayPacerName} (${pacerIdentity.voice.name})`}
+                              />
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                  <h3 className="text-sm font-semibold">{rt.name}</h3>
+                                  <span
+                                    className={`text-[11px] font-mono font-semibold ${
+                                      rt.enabled ? 'text-emerald-500' : isLight ? 'text-slate-400' : 'text-white/40'
+                                    }`}
+                                  >
+                                    {rt.enabled ? '● Active' : '○ Paused'}
+                                  </span>
+                                  <span className={`text-[11px] font-mono ${isLight ? 'text-slate-600' : 'text-white/65'}`}>
+                                    · Pacer: <strong className="font-semibold">{displayPacerName}</strong>
+                                    {pacer ? ` (${pacer.cloudComputer.instanceId})` : ''}
+                                    {rt.target === 'room-goal' ? ' · Multi-Pacer Room' : ''}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void speakAsPersona({
+                                        speakerId: routineSpeakerId,
+                                        text: `Hi, I am ${displayPacerName}. ${pacerIdentity.voice.previewLine}`,
+                                        voiceName: pacerIdentity.voice.name,
+                                        voiceStyle: pacer?.voiceStyle || pacerIdentity.voice.stylePrompt,
+                                        toggle: true,
+                                      })
+                                    }
+                                    className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-mono transition ${
+                                      isRoutinePacerSpeaking
+                                        ? 'bg-amber-500 text-white'
+                                        : isLight
+                                          ? 'bg-amber-50 text-amber-800 border border-amber-200/80 hover:bg-amber-100'
+                                          : 'bg-amber-500/15 text-amber-300 border border-amber-400/30 hover:bg-amber-500/25'
+                                    }`}
+                                    title={`Hear ${displayPacerName} speak (${pacerIdentity.voice.name})`}
+                                  >
+                                    <Volume2 className="h-2.5 w-2.5" />
+                                    <span>{pacerIdentity.voice.name}</span>
+                                  </button>
+                                </div>
+                                <p className={`text-xs leading-relaxed ${isLight ? 'text-slate-600' : 'text-white/65'}`}>
+                                  {rt.description || rt.prompt}
+                                </p>
                               </div>
-                              <p className={`text-xs leading-relaxed ${isLight ? 'text-slate-600' : 'text-white/65'}`}>
-                                {rt.description || rt.prompt}
-                              </p>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -728,6 +802,10 @@ export const WorkflowsStudio: React.FC<WorkflowsStudioProps> = ({ profile }) => 
                     setSelectedSkillPacerId(pacerId);
                     setSubView('skills');
                   }}
+                  onChatWithPacer={(pacerId) => {
+                    setChatRoutineId(null);
+                    setChatPacerId(pacerId);
+                  }}
                 />
               )}
 
@@ -895,35 +973,56 @@ export const WorkflowsStudio: React.FC<WorkflowsStudioProps> = ({ profile }) => 
         onSave={handleSaveRoutine}
       />
 
-      {/* Direct 1-on-1 Pacer Chat Drawer for any Workflow */}
+      {/* Direct 1-on-1 Pacer Chat Drawer (Routine-Scoped or Direct Pacer Channel) */}
       {(() => {
         const activeChatRoutine =
           chatRoutineId && state ? state.routines.find((r) => r.id === chatRoutineId) || null : null;
-        const activeChatPacer =
-          activeChatRoutine && state
-            ? (activeChatRoutine.pacerId
-                ? state.pacers.find((p) => p.id === activeChatRoutine.pacerId)
-                : undefined) ||
-              state.pacers.find((p) => p.archetypeId === activeChatRoutine.botId) ||
-              state.pacers[0] ||
-              null
+        const activeChatPacer = activeChatRoutine && state
+          ? (activeChatRoutine.pacerId
+              ? state.pacers.find((p) => p.id === activeChatRoutine.pacerId)
+              : undefined) ||
+            state.pacers.find((p) => p.archetypeId === activeChatRoutine.botId) ||
+            state.pacers[0] ||
+            null
+          : chatPacerId && state
+            ? state.pacers.find((p) => p.id === chatPacerId) || null
             : null;
+        const drawerMessages = activeChatRoutine && state
+          ? state.routineChats[activeChatRoutine.id] || []
+          : activeChatPacer && state
+            ? (state.pacerChats || {})[activeChatPacer.id] || []
+            : [];
         return (
           <RoutinePacerChatDrawer
-            open={Boolean(activeChatRoutine)}
+            open={Boolean(activeChatRoutine || activeChatPacer)}
             isLight={isLight}
             routine={activeChatRoutine}
             pacer={activeChatPacer}
-            messages={
-              activeChatRoutine && state ? state.routineChats[activeChatRoutine.id] || [] : []
-            }
-            onClose={() => setChatRoutineId(null)}
-            onSendMessage={async (routineId, message) => {
-              await sendRoutinePacerMessage(routineId, message);
-            }}
-            onRunRoutine={async (rt) => {
+            messages={drawerMessages}
+            onClose={() => {
               setChatRoutineId(null);
-              await handleRunRoutine(rt);
+              setChatPacerId(null);
+            }}
+            onSendMessage={async (targetId, message) => {
+              if (activeChatRoutine) {
+                await sendRoutinePacerMessage(targetId, message);
+              } else {
+                await sendDirectPacerMessage(targetId, message, 'desktop');
+              }
+            }}
+            onRunRoutine={
+              activeChatRoutine
+                ? async (rt) => {
+                    setChatRoutineId(null);
+                    setChatPacerId(null);
+                    await handleRunRoutine(rt);
+                  }
+                : undefined
+            }
+            onUpdatePacer={async (id, patch) => {
+              const updated = await updateWorkflowPacer(id, patch);
+              flashBanner(`Updated ${updated.name}'s 3D emoji & voice (${updated.voiceName || 'Aoede'}).`);
+              await refreshState();
             }}
           />
         );

@@ -12,6 +12,12 @@ import {
   redactPaymentCredentials,
 } from './phoneConcierge.ts';
 import {
+  getEmoji3DPreset,
+  getVoicePersona,
+  normalizeVoiceName,
+  pickFreshPersonaDefaults,
+} from '../../src/lib/personaIdentity.ts';
+import {
   PACER_ACTION_SKILLS,
   PACER_SERVICE_CONNECTIONS,
   WORKFLOW_AGENT_OPTIONS,
@@ -75,6 +81,7 @@ interface UserWorkflowStore {
   briefs: BriefItem[];
   phoneCalls: BusinessPhoneCallRecord[];
   routineChats: Record<string, PacerChatMessage[]>;
+  pacerChats: Record<string, PacerChatMessage[]>;
   continuations: Map<string, PendingContinuation>;
   sseClients: Set<express.Response>;
 }
@@ -475,6 +482,16 @@ async function safeBrowserExtract(
       status,
       excerpt: extracted.slice(0, 3500),
     };
+  } catch (err) {
+    // Preserve SSRF protection by falling back to SSRF-guarded HTTP fetch when headless Chromium is unavailable
+    if (err instanceof SsrfError) throw err;
+    const fetched = await safeFetchText(check.normalizedUrl);
+    return {
+      finalUrl: fetched.finalUrl,
+      title: check.hostname,
+      status: fetched.status,
+      excerpt: fetched.text.slice(0, 3500),
+    };
   } finally {
     if (browser) await browser.close().catch(() => undefined);
   }
@@ -484,6 +501,37 @@ async function safeBrowserExtract(
 // Gemini AI Execution via Interactions API (gemini-helium)
 // ============================================================================
 
+function buildStructuredWorkflowFallback(params: {
+  displayName: string;
+  cloudComputerId?: string;
+  instruction: string;
+  priorOutputs: Array<{ stepName: string; output: string }>;
+  webhookContext?: { eventType: string; payload: unknown };
+}): string {
+  const lines: string[] = [
+    `[${params.displayName} · Structured Workflow Synthesis · VM ${params.cloudComputerId || 'isolated-vm'}]`,
+    `Objective: ${redactPaymentCredentials(params.instruction).sanitized.slice(0, 260)}`,
+  ];
+
+  if (params.webhookContext) {
+    const payloadStr = JSON.stringify(params.webhookContext.payload ?? {}).slice(0, 420);
+    lines.push(`Webhook Event (${params.webhookContext.eventType}): ${payloadStr}`);
+  }
+
+  if (params.priorOutputs.length > 0) {
+    lines.push('Key Inputs Reviewed:');
+    params.priorOutputs.slice(-3).forEach((po) => {
+      const snippet = po.output.replace(/\s+/g, ' ').trim().slice(0, 220);
+      lines.push(`- ${po.stepName}: ${snippet}`);
+    });
+  }
+
+  lines.push(
+    'Recommended Next Action: Verify the summary above and approve or trigger follow-up steps in Pacers Studio.',
+  );
+  return lines.join('\n');
+}
+
 async function runGeminiWorkflowStep(params: {
   agentId: string;
   pacerName?: string;
@@ -491,16 +539,23 @@ async function runGeminiWorkflowStep(params: {
   instruction: string;
   priorOutputs: Array<{ stepName: string; output: string }>;
   webhookContext?: { eventType: string; payload: unknown };
-}): Promise<string> {
-  const ai = getGenAI();
-  if (!ai) {
-    throw new Error(
-      'GEMINI_API_KEY is not configured on the backend. Add GEMINI_API_KEY in environment settings to run AI reasoning steps.',
-    );
-  }
-
+}): Promise<{ text: string; usedAi: boolean }> {
   const persona = AGENT_PERSONAS[params.agentId] || AGENT_PERSONAS['carol-anchor'];
   const displayName = params.pacerName || persona.name;
+  const ai = getGenAI();
+  if (!ai) {
+    return {
+      text: buildStructuredWorkflowFallback({
+        displayName,
+        cloudComputerId: params.cloudComputerId,
+        instruction: params.instruction,
+        priorOutputs: params.priorOutputs,
+        webhookContext: params.webhookContext,
+      }),
+      usedAi: false,
+    };
+  }
+
   const sections: string[] = [];
   sections.push(`Task instruction:\n${redactPaymentCredentials(params.instruction).sanitized}`);
 
@@ -520,23 +575,37 @@ async function runGeminiWorkflowStep(params: {
     );
   }
 
-  const interaction = await ai.interactions.create({
-    model: 'gemini-helium',
-    system_instruction: `${persona.instructions}\nYou are operating as Pacer "${displayName}" inside your own isolated Cloud Computer (${params.cloudComputerId || 'isolated-vm'}). You NEVER have access to payment cards or payment authorizations. Keep your output concise, concrete, and formatted cleanly in plain prose or short bullet points.`,
-    input: sections.join('\n\n---\n\n'),
-    store: false,
-  });
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction: `${persona.instructions}\nYou are operating as Pacer "${displayName}" inside your own isolated Cloud Computer (${params.cloudComputerId || 'isolated-vm'}). You NEVER have access to payment cards or payment authorizations. Keep your output concise, concrete, and formatted cleanly in plain prose or short bullet points.`,
+      input: sections.join('\n\n---\n\n'),
+      store: false,
+    });
 
-  const textOutput = (interaction.outputs || [])
-    .filter((o) => o.type === 'text' && typeof o.text === 'string')
-    .map((o) => (o as { type: 'text'; text: string }).text)
-    .join('\n')
-    .trim();
+    const textOutput = (interaction.outputs || [])
+      .filter((o) => o.type === 'text' && typeof o.text === 'string')
+      .map((o) => (o as { type: 'text'; text: string }).text)
+      .join('\n')
+      .trim();
 
-  if (!textOutput) {
-    throw new Error('Gemini returned an empty response for this workflow step.');
+    if (textOutput) {
+      return { text: textOutput, usedAi: true };
+    }
+  } catch {
+    // Fall back gracefully to structured execution summary
   }
-  return textOutput;
+
+  return {
+    text: buildStructuredWorkflowFallback({
+      displayName,
+      cloudComputerId: params.cloudComputerId,
+      instruction: params.instruction,
+      priorOutputs: params.priorOutputs,
+      webhookContext: params.webhookContext,
+    }),
+    usedAi: false,
+  };
 }
 
 // ============================================================================
@@ -687,6 +756,7 @@ function getOrCreateStore(rawUserId: string): UserWorkflowStore {
     const persona = AGENT_PERSONAS[ag.id] || AGENT_PERSONAS['carol-anchor'];
     const cfg = defaultJobs[ag.id] || defaultJobs['carol-anchor'];
     const connections = buildDefaultConnectionsForPlan(cfg.planTier);
+    const voiceProfile = getVoicePersona(ag.voiceName);
     return {
       id: ag.id,
       name: ag.name,
@@ -702,6 +772,9 @@ function getOrCreateStore(rawUserId: string): UserWorkflowStore {
       planTier: cfg.planTier,
       skillIds: [...cfg.skillIds],
       connections,
+      voiceName: voiceProfile.name,
+      voiceStyle: voiceProfile.stylePrompt,
+      emoji3dId: ag.emoji3dId,
       cloudComputer: buildDefaultCloudComputer(ag.id, regions[idx % regions.length]),
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -710,12 +783,18 @@ function getOrCreateStore(rawUserId: string): UserWorkflowStore {
 
   const routines: WorkflowRoutine[] = WORKFLOW_STARTER_TEMPLATES.map((tpl, idx) => {
     const id = `rt_${userId.slice(0, 6)}_${idx + 1}`;
-    const matchingPacer = pacers.find((p) => p.archetypeId === tpl.routine.botId) || pacers[0];
+    const matchingPacer =
+      (tpl.routine.pacerId ? pacers.find((p) => p.id === tpl.routine.pacerId) : undefined) ||
+      pacers.find((p) => p.archetypeId === tpl.routine.botId) ||
+      pacers[0];
     return {
       ...tpl.routine,
       id,
+      botId: matchingPacer.archetypeId,
       pacerId: matchingPacer.id,
-      pacerName: tpl.routine.pacerName || matchingPacer.name,
+      pacerName: matchingPacer.name,
+      pacerVoiceName: matchingPacer.voiceName,
+      pacerEmoji3dId: matchingPacer.emoji3dId,
       createdAt: nowIso,
       updatedAt: nowIso,
       nextRunAt: tpl.routine.enabled ? computeNextScheduleRun(tpl.routine.schedule) : undefined,
@@ -775,6 +854,7 @@ function getOrCreateStore(rawUserId: string): UserWorkflowStore {
     briefs: [],
     phoneCalls: [],
     routineChats: {},
+    pacerChats: {},
     continuations: new Map(),
     sseClients: new Set(),
   };
@@ -807,6 +887,7 @@ export function getWorkspaceState(userId: string): WorkflowWorkspaceState {
     briefs: store.briefs.slice(0, 40),
     phoneCalls: store.phoneCalls.slice(0, 40),
     routineChats: store.routineChats,
+    pacerChats: store.pacerChats,
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     telephonyConfigured: isTelephonyConfigured(),
   };
@@ -911,6 +992,8 @@ export function createRoutine(
     botId: selectedPacer.archetypeId,
     pacerId: selectedPacer.id,
     pacerName: customPacerName,
+    pacerVoiceName: input.pacerVoiceName ? normalizeVoiceName(input.pacerVoiceName) : selectedPacer.voiceName,
+    pacerEmoji3dId: input.pacerEmoji3dId ? getEmoji3DPreset(input.pacerEmoji3dId).id : selectedPacer.emoji3dId,
     botIds: Array.isArray(input.botIds) && input.botIds.length > 0 ? input.botIds : [selectedPacer.id],
     target: input.target === 'room-goal' ? 'room-goal' : 'bot',
     access: input.access === 'supervised-approval' ? 'supervised-approval' : 'read-and-draft',
@@ -955,10 +1038,38 @@ export function updateRoutine(
   }
 
   const nextEnabled = patch.enabled !== undefined ? Boolean(patch.enabled) : existing.enabled;
+  const resolvedPacer =
+    (patch.pacerId ? store.pacers.find((p) => p.id === patch.pacerId) : undefined) ||
+    (patch.botId ? store.pacers.find((p) => p.id === patch.botId || p.archetypeId === patch.botId) : undefined) ||
+    resolvePacerForRoutine(store, existing);
+
+  const pacerChanged = Boolean(patch.pacerId && patch.pacerId !== existing.pacerId);
+  const nextPacerName =
+    patch.pacerName !== undefined
+      ? String(patch.pacerName).trim().slice(0, 80) || resolvedPacer.name
+      : pacerChanged
+      ? resolvedPacer.name
+      : existing.pacerName || resolvedPacer.name;
+
   const updated: WorkflowRoutine = {
     ...existing,
     ...patch,
     id: existing.id,
+    botId: resolvedPacer.archetypeId,
+    pacerId: resolvedPacer.id,
+    pacerName: nextPacerName,
+    pacerVoiceName:
+      patch.pacerVoiceName !== undefined
+        ? normalizeVoiceName(patch.pacerVoiceName)
+        : pacerChanged
+        ? resolvedPacer.voiceName
+        : existing.pacerVoiceName || resolvedPacer.voiceName,
+    pacerEmoji3dId:
+      patch.pacerEmoji3dId !== undefined
+        ? getEmoji3DPreset(patch.pacerEmoji3dId).id
+        : pacerChanged
+        ? resolvedPacer.emoji3dId
+        : existing.pacerEmoji3dId || resolvedPacer.emoji3dId,
     createdAt: existing.createdAt,
     updatedAt: new Date().toISOString(),
     enabled: nextEnabled,
@@ -1093,7 +1204,7 @@ async function runStepsFrom(
           continue;
         }
         const instruction = step.prompt || routine.prompt || routine.description;
-        const aiText = await runGeminiWorkflowStep({
+        const aiResult = await runGeminiWorkflowStep({
           agentId: routine.botId,
           pacerName: pacerDisplayName,
           cloudComputerId: pacer.cloudComputer.instanceId,
@@ -1101,13 +1212,13 @@ async function runStepsFrom(
           priorOutputs,
           webhookContext,
         });
-        run.aiCallsCount += 1;
-        resultSlot.output = aiText;
-        resultSlot.usedAi = true;
-        priorOutputs.push({ stepName: step.name, output: aiText });
+        if (aiResult.usedAi) run.aiCallsCount += 1;
+        resultSlot.output = aiResult.text;
+        resultSlot.usedAi = aiResult.usedAi;
+        priorOutputs.push({ stepName: step.name, output: aiResult.text });
         logPacerComputer(store, pacer, 'info', `Pacer "${pacerDisplayName}" synthesized step "${step.name}".`, {
           name: `notes-${step.id.slice(-6)}.md`,
-          preview: aiText,
+          preview: aiResult.text,
         });
       } else if (step.type === 'agent_handoff') {
         if (deterministicOnly) {
@@ -1121,7 +1232,7 @@ async function runStepsFrom(
         const targetAgent = step.agentId || 'archivist';
         const targetPacer =
           store.pacers.find((p) => p.id === targetAgent || p.archetypeId === targetAgent) || pacer;
-        const handoffText = await runGeminiWorkflowStep({
+        const handoffResult = await runGeminiWorkflowStep({
           agentId: targetPacer.archetypeId,
           pacerName: targetPacer.name,
           cloudComputerId: targetPacer.cloudComputer.instanceId,
@@ -1129,17 +1240,17 @@ async function runStepsFrom(
           priorOutputs,
           webhookContext,
         });
-        run.aiCallsCount += 1;
+        if (handoffResult.usedAi) run.aiCallsCount += 1;
         resultSlot.cloudComputerInstanceId = targetPacer.cloudComputer.instanceId;
-        resultSlot.output = `[Pacer ${targetPacer.name} · VM ${targetPacer.cloudComputer.instanceId}]\n${handoffText}`;
-        resultSlot.usedAi = true;
-        priorOutputs.push({ stepName: `${step.name} (${targetPacer.name})`, output: handoffText });
+        resultSlot.output = `[Pacer ${targetPacer.name} · VM ${targetPacer.cloudComputer.instanceId}]\n${handoffResult.text}`;
+        resultSlot.usedAi = handoffResult.usedAi;
+        priorOutputs.push({ stepName: `${step.name} (${targetPacer.name})`, output: handoffResult.text });
         logPacerComputer(
           store,
           targetPacer,
           'action',
           `Executed handoff step "${step.name}" from workflow "${routine.name}".`,
-          { name: `handoff-${step.id.slice(-6)}.md`, preview: handoffText },
+          { name: `handoff-${step.id.slice(-6)}.md`, preview: handoffResult.text },
         );
       } else if (step.type === 'phone_call') {
         const businessName = (step.businessName || '').trim() || 'Local Business';
@@ -1161,6 +1272,10 @@ async function runStepsFrom(
 
         if (callRecord.requiresPaymentHandoff && callRecord.paymentApprovalRequestId) {
           const paymentApproval = store.approvals.find((a) => a.requestId === callRecord.paymentApprovalRequestId);
+          if (paymentApproval) {
+            paymentApproval.stepId = step.id;
+            paymentApproval.runId = run.runId;
+          }
           resultSlot.status = 'waiting';
           resultSlot.output =
             `Call to ${callRecord.businessName} (${callRecord.phoneNumber}) paused at Mandatory Payment Handoff Gate.\n` +
@@ -1705,7 +1820,10 @@ export async function resolveApprovalRequest(
   }
 
   run.pendingApproval = undefined;
-  const gateIdx = run.stepResults.findIndex((sr) => sr.stepId === approval.stepId);
+  let gateIdx = run.stepResults.findIndex((sr) => sr.stepId === approval.stepId);
+  if (gateIdx < 0) {
+    gateIdx = run.stepResults.findIndex((sr) => sr.status === 'waiting');
+  }
 
   if (decision === 'deny') {
     if (gateIdx >= 0) {
@@ -1720,6 +1838,10 @@ export async function resolveApprovalRequest(
     run.summary = `Stopped at approval gate: ${approval.answer}`;
     run.completedAt = resolvedAt;
     routine.lastOutcome = 'cancelled';
+    const pacer = resolvePacerForRoutine(store, routine);
+    pacer.cloudComputer.status = 'standby';
+    pacer.cloudComputer.activeTask = undefined;
+    broadcastEvent(store, { type: 'pacer.updated', pacer });
     broadcastEvent(store, { type: 'run.updated', run });
     await checkRunCompletedWaits(store, run);
     return { approval, run, call: linkedCall };
@@ -2267,11 +2389,15 @@ export async function replaySavedStep(userId: string, savedStepId: string): Prom
   }
 
   const nowIso = new Date().toISOString();
+  const pacer = resolvePacerForRoutine(store, routine);
   const run: WorkflowRun = {
     runId: makeId('run'),
     routineId: routine.id,
     routineName: `${recipe.name} (0-AI Replay)`,
     botId: recipe.botId,
+    pacerId: pacer.id,
+    pacerName: routine.pacerName || pacer.name,
+    cloudComputerInstanceId: pacer.cloudComputer.instanceId,
     trigger: 'saved_step',
     triggerDetail: `Deterministic Saved Step: "${recipe.phrase}"`,
     status: 'running',
@@ -2434,6 +2560,9 @@ export function createPacer(
     planTier?: PacerPlanTier;
     skillIds?: string[];
     connections?: Record<string, PacerConnectionPermission>;
+    voiceName?: string;
+    voiceStyle?: string;
+    emoji3dId?: string;
     region?: CloudComputerRegion;
   },
 ): PacerProfile {
@@ -2448,6 +2577,13 @@ export function createPacer(
   const defaultSkills = PACER_ACTION_SKILLS.filter((s) => PLAN_RANK[s.minPlan] <= PLAN_RANK[planTier]).map(
     (s) => s.id,
   );
+  const freshIdentity = pickFreshPersonaDefaults(
+    store.pacers.map((p) => p.emoji3dId || '').filter(Boolean),
+    store.pacers.map((p) => p.voiceName || '').filter(Boolean),
+    input.name || id,
+  );
+  const resolvedVoice = getVoicePersona(input.voiceName || freshIdentity.voiceName);
+  const resolvedEmoji = getEmoji3DPreset(input.emoji3dId || freshIdentity.emoji3dId);
 
   const pacer: PacerProfile = {
     id,
@@ -2475,6 +2611,9 @@ export function createPacer(
     planTier,
     skillIds: Array.isArray(input.skillIds) && input.skillIds.length > 0 ? input.skillIds : defaultSkills,
     connections,
+    voiceName: resolvedVoice.name,
+    voiceStyle: String(input.voiceStyle || resolvedVoice.stylePrompt).trim().slice(0, 240),
+    emoji3dId: resolvedEmoji.id,
     cloudComputer: buildDefaultCloudComputer(id, input.region || 'us-east5'),
     createdAt: now,
     updatedAt: now,
@@ -2502,12 +2641,19 @@ export function updatePacer(
     planTier?: PacerPlanTier;
     skillIds?: string[];
     connections?: Record<string, PacerConnectionPermission>;
+    voiceName?: string;
+    voiceStyle?: string;
+    emoji3dId?: string;
     region?: CloudComputerRegion;
   },
 ): PacerProfile | null {
   const store = getOrCreateStore(userId);
   const pacer = store.pacers.find((p) => p.id === pacerId);
   if (!pacer) return null;
+
+  const previousName = pacer.name;
+  const previousVoice = pacer.voiceName;
+  const previousEmoji = pacer.emoji3dId;
 
   if (patch.name !== undefined && patch.name.trim()) {
     pacer.name = patch.name.trim().slice(0, 80);
@@ -2553,10 +2699,39 @@ export function updatePacer(
     const validIds = new Set(PACER_ACTION_SKILLS.map((s) => s.id));
     pacer.skillIds = patch.skillIds.filter((id) => validIds.has(id));
   }
+  if (patch.voiceName !== undefined && patch.voiceName.trim()) {
+    const voice = getVoicePersona(normalizeVoiceName(patch.voiceName));
+    pacer.voiceName = voice.name;
+    pacer.voiceStyle = patch.voiceStyle?.trim() || voice.stylePrompt;
+    logPacerComputer(store, pacer, 'info', `Voice persona updated to ${voice.name} (${voice.timbre}).`);
+  } else if (patch.voiceStyle !== undefined) {
+    pacer.voiceStyle = patch.voiceStyle.trim().slice(0, 240);
+  }
+  if (patch.emoji3dId !== undefined && patch.emoji3dId.trim()) {
+    const emoji = getEmoji3DPreset(patch.emoji3dId);
+    pacer.emoji3dId = emoji.id;
+    logPacerComputer(store, pacer, 'info', `3D Emoji avatar updated to ${emoji.emoji} ${emoji.label}.`);
+  }
   if (patch.region) {
     pacer.cloudComputer.region = patch.region;
     logPacerComputer(store, pacer, 'info', `Migrated Cloud Computer ${pacer.cloudComputer.instanceId} to region ${patch.region}.`);
   }
+
+  // Keep all linked routines synchronized with updated Pacer identity
+  for (const rt of store.routines) {
+    if (rt.pacerId === pacer.id || (!rt.pacerId && rt.botId === pacer.archetypeId)) {
+      if (!rt.pacerName || rt.pacerName === previousName) {
+        rt.pacerName = pacer.name;
+      }
+      if (!rt.pacerVoiceName || rt.pacerVoiceName === previousVoice) {
+        rt.pacerVoiceName = pacer.voiceName;
+      }
+      if (!rt.pacerEmoji3dId || rt.pacerEmoji3dId === previousEmoji) {
+        rt.pacerEmoji3dId = pacer.emoji3dId;
+      }
+    }
+  }
+
   pacer.updatedAt = new Date().toISOString();
   broadcastEvent(store, { type: 'pacer.updated', pacer });
   broadcastEvent(store, { type: 'state.changed', reason: 'pacer.updated' });
@@ -2733,11 +2908,6 @@ export async function sendRoutinePacerChat(
   broadcastEvent(store, { type: 'chat.message', message: userMessage });
 
   const ai = getGenAI();
-  if (!ai) {
-    throw new Error(
-      'GEMINI_API_KEY is not configured on the backend. Add GEMINI_API_KEY in environment settings to chat directly with your Pacer.',
-    );
-  }
 
   pacer.cloudComputer.status = 'running';
   pacer.cloudComputer.activeTask = `Direct chat on "${routine.name}"`;
@@ -2787,52 +2957,202 @@ export async function sendRoutinePacerChat(
     .filter(Boolean)
     .join('\n');
 
-  try {
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction: systemInstruction,
-      input: `Conversation so far:\n${historyLines}\n\nReply directly to the user's latest message as ${pacerDisplayName}.`,
-      store: false,
-    });
+  let replyText = '';
+  if (ai) {
+    try {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        system_instruction: systemInstruction,
+        input: `Conversation so far:\n${historyLines}\n\nReply directly to the user's latest message as ${pacerDisplayName}.`,
+        store: false,
+      });
 
-    const replyText = (interaction.outputs || [])
-      .filter((o) => o.type === 'text' && typeof o.text === 'string')
-      .map((o) => (o as { type: 'text'; text: string }).text)
-      .join('\n')
-      .trim();
-
-    if (!replyText) {
-      throw new Error('Pacer returned an empty response.');
+      replyText = (interaction.outputs || [])
+        .filter((o) => o.type === 'text' && typeof o.text === 'string')
+        .map((o) => (o as { type: 'text'; text: string }).text)
+        .join('\n')
+        .trim();
+    } catch {
+      replyText = '';
     }
-
-    const pacerReply: PacerChatMessage = {
-      id: makeId('msg'),
-      routineId: routine.id,
-      pacerId: pacer.id,
-      pacerName: pacerDisplayName,
-      role: 'pacer',
-      content: redactPaymentCredentials(replyText).sanitized,
-      createdAt: new Date().toISOString(),
-      cloudComputerInstanceId: pacer.cloudComputer.instanceId,
-    };
-
-    store.routineChats[routine.id].push(pacerReply);
-    if (store.routineChats[routine.id].length > 50) {
-      store.routineChats[routine.id] = store.routineChats[routine.id].slice(-50);
-    }
-
-    pacer.cloudComputer.status = 'standby';
-    pacer.cloudComputer.activeTask = undefined;
-    logPacerComputer(store, pacer, 'info', `Direct Pacer reply sent on "${routine.name}".`);
-    broadcastEvent(store, { type: 'chat.message', message: pacerReply });
-
-    return { userMessage, pacerReply };
-  } catch (err) {
-    pacer.cloudComputer.status = 'standby';
-    pacer.cloudComputer.activeTask = undefined;
-    broadcastEvent(store, { type: 'pacer.updated', pacer });
-    throw err;
   }
+
+  if (!replyText) {
+    replyText = `I am ${pacerDisplayName}, running on Cloud Computer ${pacer.cloudComputer.instanceId} for "${routine.name}". I received: "${cleanMessage.slice(0, 180)}". My current mandate is: ${pacer.ownedJob} You can trigger "${routine.name}" now or adjust its ${routine.steps.length} step(s), and I will pause at an approval gate before any hard-to-reverse or payment-related action.`;
+  }
+
+  const pacerReply: PacerChatMessage = {
+    id: makeId('msg'),
+    routineId: routine.id,
+    pacerId: pacer.id,
+    pacerName: pacerDisplayName,
+    pacerVoiceName: routine.pacerVoiceName || pacer.voiceName,
+    pacerEmoji3dId: routine.pacerEmoji3dId || pacer.emoji3dId,
+    role: 'pacer',
+    content: redactPaymentCredentials(replyText).sanitized,
+    createdAt: new Date().toISOString(),
+    cloudComputerInstanceId: pacer.cloudComputer.instanceId,
+  };
+
+  store.routineChats[routine.id].push(pacerReply);
+  if (store.routineChats[routine.id].length > 50) {
+    store.routineChats[routine.id] = store.routineChats[routine.id].slice(-50);
+  }
+
+  pacer.cloudComputer.status = 'standby';
+  pacer.cloudComputer.activeTask = undefined;
+  logPacerComputer(store, pacer, 'info', `Direct Pacer reply sent on "${routine.name}".`);
+  broadcastEvent(store, { type: 'chat.message', message: pacerReply });
+
+  return { userMessage, pacerReply };
+}
+
+// ============================================================================
+// Direct 1-on-1 Communication with Any Individual Pacer (Phone Remote & Studio)
+// ============================================================================
+
+export async function sendDirectPacerChat(
+  userId: string,
+  pacerId: string,
+  rawMessage: string,
+  source: 'desktop' | 'phone' = 'desktop',
+): Promise<{ userMessage: PacerChatMessage; pacerReply: PacerChatMessage } | null> {
+  const store = getOrCreateStore(userId);
+  const pacer = store.pacers.find((p) => p.id === pacerId || p.archetypeId === pacerId);
+  if (!pacer) return null;
+
+  const { sanitized: cleanMessage, redacted } = redactPaymentCredentials(rawMessage.trim().slice(0, 4000));
+  if (!cleanMessage) throw new Error('Message cannot be empty.');
+
+  const nowIso = new Date().toISOString();
+  const userMessage: PacerChatMessage = {
+    id: makeId('pmsg'),
+    routineId: `direct:${pacer.id}`,
+    pacerId: pacer.id,
+    pacerName: pacer.name,
+    pacerVoiceName: pacer.voiceName,
+    pacerEmoji3dId: pacer.emoji3dId,
+    role: 'user',
+    content: redacted
+      ? `${cleanMessage}\n\n[Security Notice: Payment card digits were stripped before delivery — Pacers do not have access to payments.]`
+      : cleanMessage,
+    createdAt: nowIso,
+    cloudComputerInstanceId: pacer.cloudComputer.instanceId,
+    source,
+  };
+
+  if (!store.pacerChats[pacer.id]) {
+    store.pacerChats[pacer.id] = [];
+  }
+  store.pacerChats[pacer.id].push(userMessage);
+  broadcastEvent(store, { type: 'pacer.chat.message', message: userMessage });
+
+  pacer.cloudComputer.status = 'running';
+  pacer.cloudComputer.activeTask =
+    source === 'phone' ? `Direct Phone Remote chat` : `Direct Pacer chat`;
+  broadcastEvent(store, { type: 'pacer.updated', pacer });
+
+  const assignedRoutines = store.routines.filter(
+    (r) => r.pacerId === pacer.id || (!r.pacerId && r.botId === pacer.archetypeId),
+  );
+  const recentRuns = store.runs
+    .filter((r) => r.pacerId === pacer.id || r.botId === pacer.archetypeId)
+    .slice(0, 3)
+    .map((r) => `- ${r.routineName} (${r.status}): ${r.summary || r.error || 'In progress'}`)
+    .join('\n');
+
+  const historyLines = store.pacerChats[pacer.id]
+    .slice(-10)
+    .map((m) => `${m.role === 'user' ? 'User' : pacer.name}: ${m.content}`)
+    .join('\n');
+
+  const activeSkills = PACER_ACTION_SKILLS.filter((s) => (pacer.skillIds || []).includes(s.id))
+    .map((s) => s.name)
+    .join(', ');
+  const activeServices = Object.entries(pacer.connections || {})
+    .filter(([, perm]) => perm !== 'off')
+    .map(([svcId, perm]) => `${svcId} (${perm})`)
+    .join(', ');
+
+  const systemInstruction = [
+    `You are "${pacer.name}", an individual Action Pacer inside Carol Ann OS speaking directly with the operator${source === 'phone' ? ' via their Phone Remote' : ''}.`,
+    `Role: ${pacer.role}. ${pacer.personaInstructions}`,
+    `Owned Job: ${pacer.ownedJob}`,
+    `Knowledge & Memory: ${pacer.knowledgeNotes}`,
+    `Autonomy Mode: ${pacer.autonomyMode} | Voice: ${pacer.voiceName || 'Aoede'} | Cloud Computer: ${pacer.cloudComputer.instanceId} (${pacer.cloudComputer.region})`,
+    activeSkills ? `Enabled Skills: ${activeSkills}` : '',
+    activeServices ? `Connected Services: ${activeServices}` : '',
+    assignedRoutines.length > 0
+      ? `Assigned Workflows:\n${assignedRoutines.map((r) => `- ${r.name} (${r.enabled ? 'Active' : 'Paused'}, ${r.steps.length} steps)`).join('\n')}`
+      : 'No workflows assigned yet — ready for direct tasks or new workflow assignments.',
+    recentRuns ? `Recent Runs:\n${recentRuns}` : '',
+    `HARD SECURITY POLICY: You NEVER have access to payment cards, bank accounts, or autonomous charges. Always stage bookings/purchases behind a human Payment Handoff Approval Gate.`,
+    source === 'phone'
+      ? `Keep your response crisp, natural, and voice-friendly (2–4 concise sentences) since the operator is talking to you from the Phone Remote.`
+      : `Be proactive, clear, and action-oriented. Respond directly in first person as ${pacer.name}.`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  let replyText = '';
+  const ai = getGenAI();
+  if (ai) {
+    try {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        system_instruction: systemInstruction,
+        input: `Direct conversation so far:\n${historyLines}\n\nReply directly to the operator's latest message as ${pacer.name}.`,
+        store: false,
+      });
+
+      replyText = (interaction.outputs || [])
+        .filter((o) => o.type === 'text' && typeof o.text === 'string')
+        .map((o) => (o as { type: 'text'; text: string }).text)
+        .join('\n')
+        .trim();
+    } catch {
+      replyText = '';
+    }
+  }
+
+  if (!replyText) {
+    const workflowList =
+      assignedRoutines.length > 0
+        ? `My assigned workflows are: ${assignedRoutines.map((r) => r.name).join(', ')}.`
+        : 'I have no workflows assigned yet and am ready to take on a new task.';
+    replyText = `Hi, this is ${pacer.name} (${pacer.role}) on Cloud Computer ${pacer.cloudComputer.instanceId}. I got your ${source === 'phone' ? 'Phone Remote ' : ''}message: "${cleanMessage.slice(0, 160)}". ${workflowList} Tell me which workflow or action you want me to run next—I always pause for your approval before irreversible or payment-gated steps.`;
+  }
+
+  const pacerReply: PacerChatMessage = {
+    id: makeId('pmsg'),
+    routineId: `direct:${pacer.id}`,
+    pacerId: pacer.id,
+    pacerName: pacer.name,
+    pacerVoiceName: pacer.voiceName,
+    pacerEmoji3dId: pacer.emoji3dId,
+    role: 'pacer',
+    content: redactPaymentCredentials(replyText).sanitized,
+    createdAt: new Date().toISOString(),
+    cloudComputerInstanceId: pacer.cloudComputer.instanceId,
+    source,
+  };
+
+  store.pacerChats[pacer.id].push(pacerReply);
+  if (store.pacerChats[pacer.id].length > 50) {
+    store.pacerChats[pacer.id] = store.pacerChats[pacer.id].slice(-50);
+  }
+
+  pacer.cloudComputer.status = 'standby';
+  pacer.cloudComputer.activeTask = undefined;
+  logPacerComputer(
+    store,
+    pacer,
+    'info',
+    `Direct ${source === 'phone' ? 'Phone Remote' : 'Studio'} reply sent as ${pacer.name}.`,
+  );
+  broadcastEvent(store, { type: 'pacer.chat.message', message: pacerReply });
+
+  return { userMessage, pacerReply };
 }
 
 // ============================================================================

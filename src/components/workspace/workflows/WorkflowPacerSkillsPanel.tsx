@@ -12,6 +12,7 @@ import {
   Link2,
   Briefcase,
   AlertTriangle,
+  Volume2,
 } from 'lucide-react';
 import {
   PACER_ACTION_SKILLS,
@@ -21,6 +22,9 @@ import {
   type PacerPlanTier,
   type PacerProfile,
 } from '@/data/workflowTypes';
+import { resolvePacerPersonaIdentity } from '@/lib/personaIdentity';
+import { speakAsPersona, useVoicePlayback } from '@/lib/voiceSpeaker';
+import { Emoji3DAvatar } from '@/components/common/Emoji3DAvatar';
 
 interface WorkflowPacerSkillsPanelProps {
   isLight: boolean;
@@ -99,6 +103,7 @@ export const WorkflowPacerSkillsPanel: React.FC<WorkflowPacerSkillsPanelProps> =
 }) => {
   const [selectedId, setSelectedId] = useState<string>(initialPacerId || pacers[0]?.id || '');
   const selectedPacer = pacers.find((p) => p.id === selectedId) || pacers[0] || null;
+  const playback = useVoicePlayback();
 
   const [ownedJob, setOwnedJob] = useState('');
   const [knowledgeNotes, setKnowledgeNotes] = useState('');
@@ -239,7 +244,51 @@ export const WorkflowPacerSkillsPanel: React.FC<WorkflowPacerSkillsPanelProps> =
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {(() => {
+              const iden = resolvePacerPersonaIdentity({
+                id: selectedPacer.id,
+                agentId: selectedPacer.archetypeId,
+                name: selectedPacer.name,
+                emoji3dId: selectedPacer.emoji3dId,
+                voiceName: selectedPacer.voiceName,
+              });
+              const spkId = `skills-pacer:${selectedPacer.id}`;
+              const isSpk = playback.speakerId === spkId && playback.status !== 'idle';
+              const speakNow = () =>
+                void speakAsPersona({
+                  speakerId: spkId,
+                  text: `Hi, I am ${selectedPacer.name}. ${iden.voice.previewLine}`,
+                  voiceName: iden.voice.name,
+                  voiceStyle: selectedPacer.voiceStyle || iden.voice.stylePrompt,
+                  toggle: true,
+                });
+              return (
+                <>
+                  <Emoji3DAvatar
+                    preset={iden.emoji3d}
+                    size={38}
+                    speaking={isSpk}
+                    onClick={speakNow}
+                    title={`Hear ${selectedPacer.name} (${iden.voice.name})`}
+                  />
+                  <button
+                    type="button"
+                    onClick={speakNow}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-mono ${
+                      isSpk
+                        ? 'border-amber-500 bg-amber-500 text-white'
+                        : isLight
+                          ? 'border-amber-200 bg-amber-50 text-amber-800'
+                          : 'border-amber-400/30 bg-amber-500/15 text-amber-300'
+                    }`}
+                  >
+                    <Volume2 className="h-3 w-3" />
+                    <span>{iden.voice.name}</span>
+                  </button>
+                </>
+              );
+            })()}
             <select
               value={selectedPacer.id}
               onChange={(e) => setSelectedId(e.target.value)}

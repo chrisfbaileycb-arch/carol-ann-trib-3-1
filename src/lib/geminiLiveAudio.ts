@@ -197,7 +197,8 @@ export class GeminiLiveAudioEngine {
         this.setState('error', 'Sign in to use live voice.');
         return;
       }
-      const wsUrl = `${protocol}//${window.location.host}/api/gemini/live?token=${encodeURIComponent(idToken)}`;
+      const voiceQuery = options?.voiceName ? `&voice=${encodeURIComponent(options.voiceName)}` : '';
+      const wsUrl = `${protocol}//${window.location.host}/api/gemini/live?token=${encodeURIComponent(idToken)}${voiceQuery}`;
       const ws = new WebSocket(wsUrl);
       this.ws = ws;
 

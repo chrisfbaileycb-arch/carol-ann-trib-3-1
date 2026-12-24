@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   MessageSquare, Plus, Pin, Sparkles, Shield, Bookmark,
   ChevronDown, ChevronRight, Palette, Tag, Check, Trash2,
@@ -11,6 +11,8 @@ import { AESTHETIC_THEMES, type AestheticTheme, isLightTheme } from '@/data/inta
 import AgentAvatar from '@/components/agents/AgentAvatar';
 import { AGENT_PRESETS, CORE_AGENT_PRESETS } from '@/data/agents';
 import { MCP_PLUGINS_DIRECTORY, loadInstalledPluginIds } from '@/data/mcpPlugins';
+import { AGENTS_UPDATED_EVENT, getAgentIdentityOverride } from '@/lib/agentStore';
+import { resolveAgentPersonaIdentity } from '@/lib/personaIdentity';
 
 export interface ChatThread {
   id: string;
@@ -75,6 +77,15 @@ export const LeftRail: React.FC<LeftRailProps> = ({
   });
 
   const [memoryFilter, setMemoryFilter] = useState<string>('all');
+  const [identityRev, setIdentityRev] = useState(0);
+
+  useEffect(() => {
+    const onUpdated = () => setIdentityRev((r) => r + 1);
+    window.addEventListener(AGENTS_UPDATED_EVENT, onUpdated);
+    return () => window.removeEventListener(AGENTS_UPDATED_EVENT, onUpdated);
+  }, []);
+
+  void identityRev;
 
   const toggleSection = (key: keyof typeof sectionOpen) => {
     setSectionOpen((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -145,6 +156,16 @@ export const LeftRail: React.FC<LeftRailProps> = ({
               {threads.map((t) => {
                 const isActive = t.id === activeThreadId;
                 const agent = t.agentId ? AGENT_PRESETS.find((a) => a.id === t.agentId) : null;
+                const override = agent ? getAgentIdentityOverride(agent.id) : null;
+                const identity = agent
+                  ? resolveAgentPersonaIdentity({
+                      id: agent.id,
+                      name: agent.name,
+                      category: agent.category,
+                      emoji3dId: override?.emoji3dId || agent.emoji3dId,
+                      geminiVoice: override?.voiceName || agent.geminiVoice,
+                    })
+                  : null;
 
                 return (
                   <div
@@ -164,8 +185,14 @@ export const LeftRail: React.FC<LeftRailProps> = ({
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2">
-                      {agent ? (
-                        <AgentAvatar skin={agent.skin} size={20} />
+                      {agent && identity ? (
+                        <AgentAvatar
+                          skin={agent.skin}
+                          agentId={agent.id}
+                          agentName={agent.name}
+                          emoji3dId={identity.emoji3d.id}
+                          size={22}
+                        />
                       ) : (
                         <span className="h-2 w-2 rounded-full bg-[var(--m-accent-soft)]" />
                       )}
@@ -261,6 +288,14 @@ export const LeftRail: React.FC<LeftRailProps> = ({
             <div className="mt-1.5 space-y-1">
               {CORE_AGENT_PRESETS.map((ag) => {
                 const isSelected = activeAgentId === ag.id;
+                const override = getAgentIdentityOverride(ag.id);
+                const identity = resolveAgentPersonaIdentity({
+                  id: ag.id,
+                  name: ag.name,
+                  category: ag.category,
+                  emoji3dId: override?.emoji3dId || ag.emoji3dId,
+                  geminiVoice: override?.voiceName || ag.geminiVoice,
+                });
                 return (
                   <button
                     key={ag.id}
@@ -283,10 +318,21 @@ export const LeftRail: React.FC<LeftRailProps> = ({
                     }`}
                   >
                     <div className="flex items-center gap-2 truncate">
-                      <AgentAvatar skin={ag.skin} size={18} />
+                      <AgentAvatar
+                        skin={ag.skin}
+                        agentId={ag.id}
+                        agentName={ag.name}
+                        emoji3dId={identity.emoji3d.id}
+                        size={22}
+                      />
                       <span className={`truncate font-medium ${isLight ? 'text-slate-800' : 'text-white/90'}`}>{ag.name}</span>
                     </div>
-                    <span className={`text-[10px] font-mono capitalize ${isLight ? 'text-slate-500' : 'text-white/50'}`}>{ag.category}</span>
+                    <span
+                      className={`text-[10px] font-mono ${isLight ? 'text-slate-500' : 'text-white/50'}`}
+                      title={`${identity.voice.name} · ${identity.voice.timbre}`}
+                    >
+                      {identity.voice.name}
+                    </span>
                   </button>
                 );
               })}
