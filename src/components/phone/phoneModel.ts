@@ -69,16 +69,17 @@ export interface FindLink {
   url: string;
 }
 
+export const mapsUrl = (q: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+
 /** Real searches on public sites. The app does not make up, rank or rate results. */
 export function findLinks(query: string, town: string): FindLink[] {
   const what = query.trim();
   if (!what) return [];
   const near = town.trim() ? `${what} near ${town.trim()}` : `${what} near me`;
-  const maps = (q: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
   return [
-    { group: 'Local and small', title: 'Independent places nearby', detail: 'Google Maps, asking for independent, locally owned', url: maps(`independent locally owned ${near}`) },
+    { group: 'Local and small', title: 'Independent places nearby', detail: 'Google Maps, asking for independent, locally owned', url: mapsUrl(`independent locally owned ${near}`) },
     { group: 'Local and small', title: 'Small makers', detail: 'Etsy, for things rather than services', url: `https://www.etsy.com/search?q=${encodeURIComponent(what)}` },
-    { group: 'Standard', title: 'Everything nearby', detail: 'Google Maps, chains included', url: maps(near) },
+    { group: 'Standard', title: 'Everything nearby', detail: 'Google Maps, chains included', url: mapsUrl(near) },
     { group: 'Standard', title: 'Compare big stores', detail: 'Google Shopping', url: `https://www.google.com/search?tbm=shop&q=${encodeURIComponent(what)}` },
   ];
 }

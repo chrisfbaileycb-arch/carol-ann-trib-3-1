@@ -26,6 +26,7 @@
 .ph .mut { color: var(--soft); font-size: .94em; }
 .ph .bad { color: var(--bad); font-weight: 700; }
 .ph .card { background: var(--blush); border-radius: 18px; padding: 16px; margin-top: 14px; }
+.ph .picks { list-style: none; }
 .ph .btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 .ph .pri, .ph .sec {
   display: inline-flex; align-items: center; justify-content: center; border-radius: 13px;
