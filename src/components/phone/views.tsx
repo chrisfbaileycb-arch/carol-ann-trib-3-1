@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Flower from './Flower';
-import { findLinks, problem, type PhonePacer, type PhonePrefs } from './phoneModel';
+import { findLinks, mapsUrl, problem, type PhonePacer, type PhonePrefs } from './phoneModel';
+import { localPicks, type LocalPick } from '@/data/localPicks';
 import { PERSONAS, personaById, type PersonaId } from '@/data/personas';
 import type { PacerAutonomyMode, PacerChatMessage, WorkflowApprovalRequest, WorkflowWorkspaceState } from '@/data/workflowTypes';
 import { markWorkflowBriefRead, resolveWorkflowApproval, runWorkflowRoutineNow, updateWorkflowPacer } from '@/lib/workflowsApi';
@@ -242,6 +243,24 @@ export const PacerChat: React.FC<{
   );
 };
 
+const Pick: React.FC<{ pick: LocalPick }> = ({ pick }) => (
+  <li className="card">
+    <b>{pick.name}</b>
+    <p className="mut">{pick.kind}</p>
+    <p>{pick.why}</p>
+    <p className="mut">{pick.address}</p>
+    {pick.checkedOn && (
+      <p className="mut">
+        Checked by a person in {new Date(`${pick.checkedOn}T12:00`).toLocaleDateString([], { month: 'long', year: 'numeric' })}
+      </p>
+    )}
+    <div className="btns">
+      {pick.phone && <a className="btn pri" href={`tel:+1${pick.phone.replace(/-/g, '')}`} aria-label={`Call ${pick.name}, ${pick.phone}`}>Call</a>}
+      <a className="btn sec" href={mapsUrl(`${pick.name}, ${pick.address}`)} target="_blank" rel="noopener noreferrer" aria-label={`Map for ${pick.name}`}>Map</a>
+    </div>
+  </li>
+);
+
 export const FindView: React.FC<{
   query: string;
   prefs: PhonePrefs;
@@ -249,6 +268,7 @@ export const FindView: React.FC<{
   onAskScout: (text: string) => void;
 }> = ({ query, prefs, onPrefs, onAskScout }) => {
   const links = findLinks(query, prefs.town);
+  const picks = localPicks(query, prefs.town);
   return (
     <>
       <Heading>Find</Heading>
@@ -257,6 +277,15 @@ export const FindView: React.FC<{
         Your town
         <input value={prefs.town} onChange={(e) => onPrefs({ town: e.target.value })} placeholder="For example, Tulsa" autoComplete="address-level2" />
       </label>
+      {picks.length > 0 && (
+        <section>
+          <h2><span className="tag">Tulsa picks</span></h2>
+          {picks.some((p) => !p.checkedOn) && (
+            <p className="mut">Found from published listings. Unless it says so, no one has checked them in person yet, so call before you go.</p>
+          )}
+          <ul className="picks">{picks.map((p) => <Pick key={p.name} pick={p} />)}</ul>
+        </section>
+      )}
       {(['Local and small', 'Standard'] as const).map((group) => {
         const inGroup = links.filter((l) => l.group === group);
         return inGroup.length > 0 && (
@@ -273,7 +302,7 @@ export const FindView: React.FC<{
       {links.length > 0 && (
         <>
           <p className="mut" style={{ marginTop: 14 }}>
-            These open live searches on other sites. Carol Ann hasn't checked the results, and no one pays to be here.
+            The searches open other sites, and Carol Ann hasn't checked their results. No one pays to be on this page.
           </p>
           <div className="btns">
             <button className="sec" onClick={() => onAskScout(`Help me choose: ${query}${prefs.town ? ` in ${prefs.town}` : ''}. What should I look for, local or standard?`)}>
