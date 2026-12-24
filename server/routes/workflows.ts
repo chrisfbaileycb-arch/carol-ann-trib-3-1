@@ -1,6 +1,5 @@
 import express from 'express';
 import { z } from 'zod';
-import type { DecodedIdToken } from 'firebase-admin/auth';
 import {
   attachWorkflowSseClient,
   cancelRun,
@@ -34,23 +33,29 @@ import {
   updateRoutine,
   updateWebhookTrigger,
 } from '../lib/workflowEngine.ts';
-import { buildPaymentSafeTwiml } from '../lib/phoneConcierge.ts';
+import { requireFirebaseAuth, verifyAppCheck, type AuthenticatedRequest } from '../middleware/auth.ts';
+import { buildPaymentSafeTwiml, isValidTwilioRequest } from '../lib/phoneConcierge.ts';
 import { parsePlaybookMarkdown } from '../../src/data/workflowTypes.ts';
 
-interface AuthReq extends express.Request {
-  firebaseUser?: DecodedIdToken | null;
+/** Only valid behind requireFirebaseAuth; never falls back to a caller-named workspace. */
+function resolveUserId(req: express.Request): string {
+  const uid = (req as AuthenticatedRequest).firebaseUser?.uid;
+  if (!uid) throw new Error('resolveUserId called on an unauthenticated request');
+  return uid;
 }
 
-function resolveUserId(req: express.Request): string {
-  const authUser = (req as AuthReq).firebaseUser;
-  if (authUser?.uid) return authUser.uid;
-  const fromHeader = req.headers['x-carol-workspace'];
-  if (typeof fromHeader === 'string' && fromHeader.trim()) {
-    return fromHeader.trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+/**
+ * Called by outside services that cannot hold a Firebase session. Each one
+ * checks its own credential: a webhook secret or a Twilio signature.
+ */
+const EXTERNAL_CALLBACK = /^\/(webhooks\/[^/]+\/trigger|calls\/[^/]+\/(twiml|status))\/?$/i;
+
+function requireTwilioSignature(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const params = req.method === 'POST' && req.body && typeof req.body === 'object' ? req.body : {};
+  if (!isValidTwilioRequest(req.originalUrl, params, req.header('x-twilio-signature'))) {
+    return res.status(403).json({ error: 'Invalid Twilio signature.' });
   }
-  const fromQuery = typeof req.query.workspace === 'string' ? req.query.workspace.trim() : '';
-  if (fromQuery) return fromQuery.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
-  return 'default';
+  return next();
 }
 
 const BusinessCallCategorySchema = z.enum([
@@ -270,6 +275,14 @@ const SavedStepCreateSchema = z.object({
 
 export function registerWorkflowRoutes(app: express.Application) {
   startWorkflowBackgroundScheduler();
+
+  // Every workflow route needs a verified sign-in, except the external callbacks.
+  app.use('/api/workflows', (req, res, next) => {
+    if (EXTERNAL_CALLBACK.test(req.path)) return next();
+    return requireFirebaseAuth(req, res, (err?: unknown) =>
+      err ? next(err) : void verifyAppCheck(req, res, next),
+    );
+  });
 
   // Full state snapshot
   app.get('/api/workflows/state', (req, res) => {
@@ -643,10 +656,10 @@ export function registerWorkflowRoutes(app: express.Application) {
     );
   };
 
-  app.post('/api/workflows/calls/:callId/twiml', express.urlencoded({ extended: false }), handleTwiml);
-  app.get('/api/workflows/calls/:callId/twiml', handleTwiml);
+  app.post('/api/workflows/calls/:callId/twiml', express.urlencoded({ extended: false }), requireTwilioSignature, handleTwiml);
+  app.get('/api/workflows/calls/:callId/twiml', requireTwilioSignature, handleTwiml);
 
-  app.post('/api/workflows/calls/:callId/status', express.urlencoded({ extended: false }), (req, res) => {
+  app.post('/api/workflows/calls/:callId/status', express.urlencoded({ extended: false }), requireTwilioSignature, (req, res) => {
     const status = String(req.body?.CallStatus || req.body?.status || '').trim();
     if (status) {
       updatePhoneCallStatusFromTwilio(req.params.callId, status);

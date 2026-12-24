@@ -170,10 +170,10 @@ service cloud.firestore {
 
     // Workspace State Documents (managed server-side via Firebase Admin SDK, or authenticated owner)
     match /workspaces/{workspaceId} {
-      allow get: if isValidId(workspaceId) && (isOwner(workspaceId) || isOwner(resource.data.userId));
-      allow list: if isSignedIn();
-      allow create, update: if isValidId(workspaceId) && isValidWorkspace(request.resource.data) && isOwner(request.resource.data.userId);
-      allow delete: if isValidId(workspaceId) && isOwner(resource.data.userId);
+      // The document id is the owner's uid. Checking a userId field instead would let
+      // anyone claim someone else's workspace by writing their own uid into it.
+      allow get, delete: if isOwner(workspaceId);
+      allow create, update: if isOwner(workspaceId) && isValidWorkspace(request.resource.data);
     }
 
     // Realtime Message Bus Events (strictly require authenticated user owning the event)

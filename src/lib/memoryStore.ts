@@ -110,39 +110,21 @@ export const SEED_MESSAGES: ConversationMessage[] = [];
 
 export const SEED_ERRANDS: ErrandTask[] = [];
 
+/** Ids shipped as demo data by early builds. Match ids only: a person's own words are never a reason to delete. */
+const DEMO_ID = /^(seed|fake)[_-]|[_-](seed|fake)([_-]|$)/i;
+const DEMO_MEMORY_IDS = new Set(['mem_4']);
+const DEMO_MESSAGE_IDS = new Set(['msg_init_1', 'msg_init_2', 'msg_welcome']);
+
 export const isFakeMemory = (m: Partial<MemoryEntry>): boolean => {
   if (!m || typeof m !== 'object') return true;
-  const content = (m.content || '').toLowerCase();
-  const tags = Array.isArray(m.tags) ? m.tags.join(' ').toLowerCase() : '';
-  const id = (m.id || '').toLowerCase();
-  return (
-    id.includes('seed') ||
-    id.includes('fake') ||
-    content.includes('volleyball') ||
-    content.includes('whey') ||
-    (content.includes('protein') && (content.includes('powder') || content.includes('shake') || content.includes('isolate') || content.includes('bar'))) ||
-    tags.includes('volleyball') ||
-    tags.includes('whey')
-  );
+  const id = m.id || '';
+  return DEMO_ID.test(id) || DEMO_MEMORY_IDS.has(id);
 };
 
 export const isFakeMessage = (m: Partial<ConversationMessage>): boolean => {
   if (!m || typeof m !== 'object') return true;
-  const id = (m.id || '').toLowerCase();
-  const content = (m.content || '').toLowerCase();
-  return (
-    id.includes('seed') ||
-    id.includes('fake') ||
-    id.startsWith('msg_seed') ||
-    id.startsWith('seed_') ||
-    content.includes('carol ann orchestrator online') ||
-    content.includes('fabricated') ||
-    id === 'msg_init_1' ||
-    id === 'msg_init_2' ||
-    id === 'msg_seed_1' ||
-    id === 'msg_seed_2' ||
-    id === 'msg_welcome'
-  );
+  const id = m.id || '';
+  return DEMO_ID.test(id) || DEMO_MESSAGE_IDS.has(id);
 };
 
 // --- Typed accessors ---------------------------------------------------------

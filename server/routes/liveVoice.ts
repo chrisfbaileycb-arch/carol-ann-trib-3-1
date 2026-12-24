@@ -22,6 +22,9 @@ export function attachLiveVoice(server: HttpServer, customBackend?: ReturnType<t
   });
 
   wss.on('connection', async (clientWs: WebSocket, req: IncomingMessage) => {
+      // Without a listener, an oversized or malformed frame would crash the server.
+      clientWs.on('error', (err) => console.warn('[LiveVoice] Socket error:', err.message));
+
       // wss://host/api/gemini/live?token=<idToken>&voice=<voiceName>
       const wsUrl = new URL(req.url || '/', 'http://localhost');
       const wsToken = wsUrl.searchParams.get('token');

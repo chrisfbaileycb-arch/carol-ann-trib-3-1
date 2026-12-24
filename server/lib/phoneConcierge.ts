@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { getGenAI } from './inference.ts';
 import type { BusinessCallCategory } from '../../src/data/workflowTypes.ts';
 
@@ -7,6 +8,29 @@ export function isTelephonyConfigured(): boolean {
       process.env.TWILIO_AUTH_TOKEN?.trim() &&
       process.env.TWILIO_PHONE_NUMBER?.trim(),
   );
+}
+
+/**
+ * Checks Twilio's X-Twilio-Signature: base64 HMAC-SHA1, keyed by the auth
+ * token, of the public URL followed by the POST params sorted by name.
+ * Fails closed when Twilio or PUBLIC_BASE_URL is not configured, because no
+ * genuine callback can exist then.
+ */
+export function isValidTwilioRequest(
+  originalUrl: string,
+  params: Record<string, unknown>,
+  signature: string | undefined,
+): boolean {
+  const authToken = process.env.TWILIO_AUTH_TOKEN?.trim();
+  const publicBase = process.env.PUBLIC_BASE_URL?.trim().replace(/\/$/, '');
+  if (!authToken || !publicBase || !signature) return false;
+
+  const signed = Object.keys(params)
+    .sort()
+    .reduce((acc, key) => acc + key + String(params[key]), publicBase + originalUrl);
+  const expected = crypto.createHmac('sha1', authToken).update(signed, 'utf8').digest();
+  const provided = Buffer.from(signature, 'base64');
+  return provided.length === expected.length && crypto.timingSafeEqual(provided, expected);
 }
 
 /**

@@ -518,6 +518,12 @@ export const MobileRemote: React.FC<{ onBackToDesktop: () => void }> = ({ onBack
         }),
       });
 
+      if (!res.ok) {
+        const failure = await res.json().catch(() => ({}));
+        flash(failure.error || 'Your message could not be sent. Please try again.');
+        return;
+      }
+
       if (res.ok) {
         const data = await res.json();
         const reply = String(data?.reply ?? '').trim();
@@ -550,6 +556,7 @@ export const MobileRemote: React.FC<{ onBackToDesktop: () => void }> = ({ onBack
       }
     } catch (err) {
       console.warn('[MobileRemote] Agent error:', err);
+      flash('Your message could not be sent. Check your connection and try again.');
     } finally {
       setAgentBusy(false);
     }
