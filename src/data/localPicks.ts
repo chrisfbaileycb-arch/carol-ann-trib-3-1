@@ -4,7 +4,7 @@
  * To be listed, a place needs a clear address, a published source saying it is
  * local or independent, and no sign that it has closed or been sold.
  * `checkedOn` is set only after a person has called or visited. Until then the
- * app says so. See docs/local-picks.md.
+ * place stays hidden from the app. See docs/local-picks.md.
  */
 export interface LocalPick {
   name: string;
@@ -20,7 +20,7 @@ export interface LocalPick {
   checkedOn?: string;
 }
 
-const TULSA: LocalPick[] = [
+export const TULSA: LocalPick[] = [
   { name: "Ludger's Bavarian Cakery", kind: 'Bakery', why: 'Family-owned bakery and cafe.', address: '6527 E 91st St, Tulsa, OK 74133', phone: '918-622-2537', words: ['bakery', 'cake', 'dessert', 'pastry', 'birthday', 'coffee', 'cafe'], source: 'https://travelok.com/listings/view.profile/id.29722' },
   { name: "Merritt's Bakery, Midtown", kind: 'Bakery', why: 'Local bakery for cakes, pastries and desserts.', address: '3202 E 15th St, Tulsa, OK 74112', words: ['bakery', 'cake', 'dessert', 'pastry', 'birthday', 'donut'], source: 'https://www.travelok.com/listings/view.profile/id.13850' },
   { name: 'Savoy Restaurant', kind: 'Breakfast and lunch', why: 'Run by the same family for four generations.', address: '6033 S Sheridan Rd, Tulsa, OK 74145', phone: '918-494-5621', words: ['restaurant', 'breakfast', 'lunch', 'diner', 'food', 'eat'], source: 'https://www.travelok.com/listings/view.profile/id.6654' },
@@ -42,9 +42,14 @@ const TOWNS: Record<string, LocalPick[]> = { tulsa: TULSA };
 
 const singular = (word: string) => word.replace(/ies$/, 'y').replace(/([^s])s$/, '$1');
 
-/** Picks for a town. With no query, all of them; otherwise best matches first. */
+/** Picks a person has checked, for a town. */
 export function localPicks(query: string, town: string): LocalPick[] {
   const picks = TOWNS[town.trim().toLowerCase().replace(/(,\s*|\s+)(ok|oklahoma)\.?$/, '')] ?? [];
+  return matchPicks(picks.filter((p) => p.checkedOn), query);
+}
+
+/** With no query, all of them; otherwise best matches first. */
+export function matchPicks(picks: LocalPick[], query: string): LocalPick[] {
   if (!query.trim()) return picks;
   const asked = query.toLowerCase().replace(/['’]/g, '').split(/[^a-z]+/).filter((w) => w.length > 2).map(singular);
   return picks

@@ -280,9 +280,6 @@ export const FindView: React.FC<{
       {picks.length > 0 && (
         <section>
           <h2><span className="tag">Tulsa picks</span></h2>
-          {picks.some((p) => !p.checkedOn) && (
-            <p className="mut">Found from published listings. Unless it says so, no one has checked them in person yet, so call before you go.</p>
-          )}
           <ul className="picks">{picks.map((p) => <Pick key={p.name} pick={p} />)}</ul>
         </section>
       )}

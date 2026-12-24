@@ -1,13 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { localPicks } from './localPicks';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { TULSA, localPicks, matchPicks } from './localPicks';
 
-const names = (query: string, town = 'Tulsa') => localPicks(query, town).map((p) => p.name);
+const names = (query: string) => matchPicks(TULSA, query).map((p) => p.name);
 
 describe('local picks', () => {
   it('has complete, sourced and unique entries', () => {
-    const all = localPicks('', 'Tulsa');
-    expect(new Set(all.map((p) => p.name)).size).toBe(all.length);
-    for (const p of all) {
+    expect(new Set(TULSA.map((p) => p.name)).size).toBe(TULSA.length);
+    for (const p of TULSA) {
       expect(p.address, p.name).toMatch(/^\d+ .+, Tulsa, OK( 74\d{3})?$/);
       if (p.phone) expect(p.phone, p.name).toMatch(/^918-\d{3}-\d{4}$/);
       expect(new URL(p.source).protocol, p.name).toBe('https:');
@@ -28,9 +27,24 @@ describe('local picks', () => {
     expect(names('tax help in Tulsa')).toEqual([]);
   });
 
-  it('only covers its own town', () => {
-    expect(names('cake', 'tulsa, OK').length).toBeGreaterThan(0);
-    expect(names('cake', 'Dallas')).toEqual([]);
-    expect(names('cake', '')).toEqual([]);
+  describe('what the app shows', () => {
+    const [first] = TULSA;
+    const original = first.checkedOn;
+    beforeEach(() => { first.checkedOn = '2027-01-05'; });
+    afterEach(() => { first.checkedOn = original; });
+
+    it('hides every place no person has checked', () => {
+      const shown = localPicks('', 'Tulsa');
+      expect(shown).toContain(first);
+      expect(shown).toEqual(TULSA.filter((p) => p.checkedOn));
+      first.checkedOn = undefined;
+      expect(localPicks('', 'Tulsa')).not.toContain(first);
+    });
+
+    it('only covers its own town', () => {
+      expect(localPicks('cake', 'tulsa, OK')).toContain(first);
+      expect(localPicks('cake', 'Dallas')).toEqual([]);
+      expect(localPicks('cake', '')).toEqual([]);
+    });
   });
 });

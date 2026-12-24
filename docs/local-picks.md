@@ -1,6 +1,6 @@
 # Local picks
 
-The list lives in `src/data/localPicks.ts`. The phone's Find tab shows it above the ordinary searches when the town matches.
+The list lives in `src/data/localPicks.ts`. The phone's Find tab shows checked places above the ordinary searches when the town matches. Unchecked places stay hidden.
 
 ## Rules
 - Clear address, a published source that it is local or independent, and no sign that it has closed or been sold.
@@ -15,12 +15,12 @@ Call and ask:
 3. Do you deliver or come to the home?
 4. Is there step-free entry and parking close to the door?
 
-Then add `checkedOn: 'YYYY-MM-DD'` to its entry. If an answer is no, fix the entry or remove it.
+Then add `checkedOn: 'YYYY-MM-DD'` to its entry, and it appears in the app. If an answer is no, fix the entry or remove it.
 
 ## Questions for specific places
 | Place | Ask |
 | --- | --- |
-| Merritt's Bakery, Midtown | The right phone number. Listings disagree, so the app shows none. |
+| Merritt's Bakery, Midtown | The right phone number. Listings disagree, so the entry has none. |
 | Couch Pharmacy | Whether 918-835-9577 is right (one listing says 918-236-9079), and whether it delivers. |
 | Freeland Brown Pharmacy | Whether it delivers prescriptions. Only supplements are confirmed. |
 | Southwood | Whether 918-299-9409 or 918-299-9400 is the main number. |
@@ -44,4 +44,4 @@ Then add `checkedOn: 'YYYY-MM-DD'` to its entry. If an answer is no, fix the ent
 | Whitty Books | Closed in January 2025. |
 | Midtown Hardware | Closing announced for July 2025. |
 
-Researched in December 2026 from search results and directory listings. No one has called these places yet.
+Researched in December 2026 from search results and directory listings. No one has called these places yet, so none show in the app.
