@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   Users, Bot, Sparkles, Volume2, Square, ShieldCheck, Terminal, Cpu,
-  Code2, Calendar, FileText, CheckCircle2, ChevronRight, Play,
+  Calendar, FileText, CheckCircle2, ChevronRight, Play,
   Sliders, Link2, Database, Globe, Search, X, Brain
 } from 'lucide-react';
 import { AGENT_PRESETS, AGENT_CATEGORIES, HYDRATE_FORM_TOOL_DEFINITION, SOVEREIGN_ORCHESTRATOR_PROMPT, type AgentCategory } from '@/data/agents';
@@ -9,7 +9,6 @@ import { isLightTheme } from '@/data/intake';
 import type { UserProfile } from '@/data/schemas';
 import AgentAvatar from '@/components/agents/AgentAvatar';
 import { PersonaIdentityPicker } from '@/components/common/PersonaIdentityPicker';
-import { useAgentRouting } from '@/contexts/AgentRoutingContext';
 import { getSkill, SKILL_CATEGORIES } from '@/data/skills';
 import { loadRegistry, toggleSkill } from '@/lib/skillRegistry';
 import { SkillsEngine } from '@/components/skills/SkillsEngine';
@@ -23,16 +22,13 @@ import { speakAsPersona, stopSpeakingPersona, useVoicePlayback } from '@/lib/voi
 
 interface AgentRosterMCPProps {
   onSelectAgentForChat: (agentId: string) => void;
-  onSelectAgentForCanvas?: (agentId: string) => void;
   profile?: UserProfile;
 }
 
 export const AgentRosterMCP: React.FC<AgentRosterMCPProps> = ({
   onSelectAgentForChat,
-  onSelectAgentForCanvas,
   profile,
 }) => {
-  const { transitionToCanvasWithAgent } = useAgentRouting();
   const isLight = isLightTheme(profile);
   const [selectedAgentId, setSelectedAgentId] = useState<string>('carol-anchor');
   const [showIdentityPicker, setShowIdentityPicker] = useState(false);
@@ -346,27 +342,8 @@ export const AgentRosterMCP: React.FC<AgentRosterMCPProps> = ({
                         </span>
                       </div>
 
-                      {/* Instant Action Strip: Open in Canvas & Chat */}
+                      {/* Instant Action Strip: Open Chat */}
                       <div className="mt-2.5 flex items-center gap-1.5 border-t border-white/6 pt-2">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (onSelectAgentForCanvas) {
-                              onSelectAgentForCanvas(agent.id);
-                            } else {
-                              transitionToCanvasWithAgent(agent.id);
-                            }
-                          }}
-                          className={`flex-1 flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[10.5px] font-semibold transition ${
-                            isLight
-                              ? 'border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100'
-                              : 'border-sky-400/30 bg-sky-400/10 text-sky-300 hover:bg-sky-400/20'
-                          }`}
-                        >
-                          <Code2 className="h-3 w-3" />
-                          <span>Canvas</span>
-                        </button>
                         <button
                           type="button"
                           onClick={(e) => {
@@ -615,22 +592,8 @@ export const AgentRosterMCP: React.FC<AgentRosterMCPProps> = ({
                   </div>
                 )}
 
-                {/* Direct Action: Jump into Canvas or Chat with this Agent */}
+                {/* Direct Action: Jump into Chat with this Agent */}
                 <div className="mt-4 space-y-2">
-                  <button
-                    onClick={() => {
-                      if (onSelectAgentForCanvas) {
-                        onSelectAgentForCanvas(selectedAgent.id);
-                      } else {
-                        transitionToCanvasWithAgent(selectedAgent.id);
-                      }
-                    }}
-                    className="w-full flex items-center justify-center gap-2 rounded-xl border border-sky-400/40 bg-sky-400/15 hover:bg-sky-400/25 py-2.5 text-xs font-semibold text-sky-200 shadow-md transition"
-                  >
-                    <Code2 className="h-4 w-4 text-sky-300" />
-                    <span>Launch Workspace Canvas with {selectedAgent.name}</span>
-                  </button>
-
                   <button
                     onClick={() => onSelectAgentForChat(selectedAgent.id)}
                     className="w-full flex items-center justify-center gap-2 rounded-xl m-gradient-bg py-2.5 text-xs font-semibold text-white shadow-md hover:brightness-110 transition"

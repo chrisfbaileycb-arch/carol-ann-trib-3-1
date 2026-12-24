@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Sparkles, MessagesSquare, Users, Shield, Palette,
   Smartphone, Cloud, Loader2, UserCircle2, Settings,
-  LogOut, LogIn, ShieldCheck, Wifi, CloudCog, Code2, Monitor, Workflow
+  LogOut, LogIn, ShieldCheck, Wifi, CloudCog, Monitor, Workflow
 } from 'lucide-react';
 import { sovereignBridge, type ExecutionHost } from '@/lib/sovereignBridge';
 import { WorkspaceChat } from '@/components/workspace/WorkspaceChat';
@@ -11,18 +11,15 @@ import { BrowserSandbox } from '@/components/workspace/BrowserSandbox';
 import { AgentRosterMCP } from '@/components/workspace/AgentRosterMCP';
 import { SovereignMemoryLedger } from '@/components/workspace/SovereignMemoryLedger';
 import { SettingsThemeEngine } from '@/components/workspace/SettingsThemeEngine';
-import { WorkspaceCanvas } from '@/components/canvas/WorkspaceCanvas';
 import { WatermarkLayer } from '@/components/workspace/WatermarkLayer';
 import AuthModal from '@/components/auth/AuthModal';
 import AccountSettings from '@/components/auth/AccountSettings';
 import { useCarol } from '@/contexts/CarolContext';
 import { useAuth } from '@/contexts/AuthContext';
-import { useAgentRouting } from '@/contexts/AgentRoutingContext';
+import { useAgentRouting, type TabId } from '@/contexts/AgentRoutingContext';
 import { subscribeBus, isCloudBusLive, pullBusNow } from '@/lib/realtimeBus';
 import { PWAInstallButton } from '@/components/common/PWAInstallButton';
 import { isLightTheme } from '@/data/intake';
-
-type TabId = 'chat' | 'workflows' | 'sandbox' | 'roster' | 'ledger' | 'canvas' | 'theme';
 
 const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: 'chat', label: 'Desk', icon: MessagesSquare },
@@ -30,14 +27,13 @@ const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: 'sandbox', label: 'Browser Sandbox', icon: Monitor },
   { id: 'roster', label: 'Agent Studio', icon: Users },
   { id: 'ledger', label: 'Memory & Soul', icon: Shield },
-  { id: 'canvas', label: 'Workspace Canvas', icon: Code2 },
   { id: 'theme', label: 'Design & Wallpaper', icon: Palette },
 ];
 
 export const CommandCenter: React.FC<{ onOpenRemote: () => void }> = ({ onOpenRemote }) => {
   const { profile, updateProfile, theme, syncToCloud, syncing, lastSync, syncError, addCheckIn, stickers } = useCarol();
   const { user, signOut } = useAuth();
-  const { activeTab, setActiveTab, transitionToCanvasWithAgent } = useAgentRouting();
+  const { activeTab, setActiveTab } = useAgentRouting();
   const tab = activeTab;
   const setTab = setActiveTab;
 
@@ -354,17 +350,11 @@ export const CommandCenter: React.FC<{ onOpenRemote: () => void }> = ({ onOpenRe
         {tab === 'sandbox' && (
           <BrowserSandbox profile={profile} />
         )}
-        {tab === 'canvas' && (
-          <WorkspaceCanvas />
-        )}
         {tab === 'roster' && (
           <AgentRosterMCP
             profile={profile}
             onSelectAgentForChat={(agentId) => {
               setTab('chat');
-            }}
-            onSelectAgentForCanvas={(agentId) => {
-              transitionToCanvasWithAgent(agentId);
             }}
           />
         )}
