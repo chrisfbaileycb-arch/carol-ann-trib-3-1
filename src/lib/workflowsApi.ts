@@ -1,4 +1,6 @@
+import { onAuthStateChanged } from 'firebase/auth';
 import { apiFetch } from './apiClient';
+import { auth } from './firebase';
 import type {
   BusinessCallCategory,
   BusinessPhoneCallRecord,
@@ -19,28 +21,12 @@ import type {
   WorkflowWorkspaceState,
 } from '@/data/workflowTypes';
 
-const WORKSPACE_STORAGE_KEY = 'carol_workflows_workspace_id';
-
-export function getLocalWorkspaceId(): string {
-  try {
-    let id = localStorage.getItem(WORKSPACE_STORAGE_KEY);
-    if (!id) {
-      id = `ws_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-      localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
-    }
-    return id;
-  } catch {
-    return 'default';
-  }
-}
-
 async function workflowRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers || {});
-  headers.set('x-carol-workspace', getLocalWorkspaceId());
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const resp = await apiFetch(path, { ...init, headers, requireAuth: false });
+  const resp = await apiFetch(path, { ...init, headers });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     throw new Error(data.error || `Request failed (${resp.status})`);
@@ -173,15 +159,10 @@ export async function simulateWorkflowWebhook(
   id: string,
   payload: { eventType: string; deliveryId?: string; payload: unknown },
 ): Promise<{ ok: boolean; attempt: WebhookAttempt; run?: WorkflowRun }> {
-  const headers = new Headers({
-    'Content-Type': 'application/json',
-    'x-carol-workspace': getLocalWorkspaceId(),
-  });
   const resp = await apiFetch(`/api/workflows/webhooks/${encodeURIComponent(id)}/simulate`, {
     method: 'POST',
-    headers,
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
-    requireAuth: false,
   });
   const data = await resp.json().catch(() => ({}));
   if (!data.attempt && !resp.ok) {
@@ -401,7 +382,8 @@ export async function initiateBusinessCall(payload: {
 
 /**
  * Connects to `/api/workflows/events` using authenticated fetch streaming so
- * Authorization Bearer & x-carol-workspace headers are always included.
+ * the Authorization header is always included. Connects only while signed in and
+ * reconnects when the account changes, so one account never sees another's events.
  */
 export function subscribeWorkflowEvents(
   onEvent: (event: WorkflowSSEEvent) => void,
@@ -410,20 +392,18 @@ export function subscribeWorkflowEvents(
   let disposed = false;
   let controller: AbortController | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let uid: string | null = null;
 
   const connect = async () => {
-    if (disposed) return;
+    if (disposed || !uid) return;
+    const connectedUid = uid;
     controller = new AbortController();
+    const { signal } = controller;
     try {
-      const headers = new Headers({
-        Accept: 'text/event-stream',
-        'x-carol-workspace': getLocalWorkspaceId(),
-      });
       const resp = await apiFetch('/api/workflows/events', {
         method: 'GET',
-        headers,
-        signal: controller.signal,
-        requireAuth: false,
+        headers: { Accept: 'text/event-stream' },
+        signal,
       });
       if (!resp.ok || !resp.body) {
         throw new Error(`SSE HTTP ${resp.status}`);
@@ -434,7 +414,7 @@ export function subscribeWorkflowEvents(
       const decoder = new TextDecoder();
       let buffer = '';
 
-      while (!disposed) {
+      while (!disposed && !signal.aborted) {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
@@ -458,16 +438,24 @@ export function subscribeWorkflowEvents(
       // reconnect below unless disposed
     } finally {
       onConnectionChange?.(false);
-      if (!disposed) {
+      if (!disposed && uid === connectedUid && !signal.aborted) {
         retryTimer = setTimeout(connect, 3500);
       }
     }
   };
 
-  void connect();
+  const stopAuthListener = onAuthStateChanged(auth, (user) => {
+    const nextUid = user?.uid ?? null;
+    if (nextUid === uid) return;
+    uid = nextUid;
+    if (retryTimer) clearTimeout(retryTimer);
+    controller?.abort();
+    void connect();
+  });
 
   return () => {
     disposed = true;
+    stopAuthListener();
     if (retryTimer) clearTimeout(retryTimer);
     controller?.abort();
   };

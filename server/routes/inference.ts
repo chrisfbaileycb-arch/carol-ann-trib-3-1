@@ -1,10 +1,10 @@
 import type { Express } from 'express';
-import { optionalFirebaseAuth, requireFirebaseAuth, verifyAppCheck } from '../middleware/auth.ts';
+import { requireFirebaseAuth, verifyAppCheck } from '../middleware/auth.ts';
 import { runAnchorChat } from '../lib/inference.ts';
 
 export function registerInferenceRoutes(app: Express) {
-// Conversational Inference Route (supports authenticated & workspace sessions)
-app.post('/api/gemini/chat', optionalFirebaseAuth, verifyAppCheck, async (req, res) => {
+// Conversational Inference Route (requires Firebase Authentication: it spends Gemini quota)
+app.post('/api/gemini/chat', requireFirebaseAuth, verifyAppCheck, async (req, res) => {
   try {
     const {
       message,

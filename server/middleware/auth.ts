@@ -49,33 +49,6 @@ export async function requireFirebaseAuth(req: Request, res: Response, next: Nex
 }
 
 /**
- * Legacy optional-auth middleware. Attaches the decoded user when a valid
- * token is present, but never rejects. Kept for the public /api/health
- * endpoint only — everything else uses requireFirebaseAuth.
- */
-export async function optionalFirebaseAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
-  const authReq = req as AuthenticatedRequest;
-  const token = extractBearerToken(req);
-  if (!token) {
-    authReq.firebaseUser = null;
-    next();
-    return;
-  }
-  const backend = getAdminBackend();
-  if (backend?.auth) {
-    try {
-      authReq.firebaseUser = await backend.auth.verifyIdToken(token);
-      next();
-      return;
-    } catch (err: unknown) {
-      console.warn('[Firebase Auth] Verification notice:', err instanceof Error ? err.message : err);
-    }
-  }
-  authReq.firebaseUser = null;
-  next();
-}
-
-/**
  * Firebase App Check verification, wired into the request path.
  *
  * Behavior:

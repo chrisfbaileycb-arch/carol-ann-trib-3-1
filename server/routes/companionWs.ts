@@ -1,5 +1,6 @@
 import type { Server as HttpServer, IncomingMessage } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
+import { getAdminBackend } from '../lib/firebaseAdmin.ts';
 import {
   synthesizeSplitPipeline,
   type SplitPipelineRun,
@@ -71,9 +72,19 @@ interface CompanionServerState {
   splitPipeline: SplitPipelineRun;
 }
 
-const processedEventIds = new Set<string>();
+/** Everything one signed-in person's devices share. Never crosses accounts. */
+interface CompanionRoom {
+  state: CompanionServerState;
+  peers: Map<WebSocket, ConnectedPeer>;
+  processedEventIds: Set<string>;
+  expiry?: NodeJS.Timeout;
+}
 
-function rememberEventId(id?: string): boolean {
+const AUTH_TIMEOUT_MS = 10_000;
+const ROOM_IDLE_MS = 30 * 60_000;
+const MAX_MESSAGE_BYTES = 256 * 1024;
+
+function rememberEventId(processedEventIds: Set<string>, id?: string): boolean {
   if (!id) return false;
   if (processedEventIds.has(id)) return true;
   processedEventIds.add(id);
@@ -84,7 +95,7 @@ function rememberEventId(id?: string): boolean {
   return false;
 }
 
-const serverState: CompanionServerState = {
+const createInitialState = (): CompanionServerState => ({
   activeHost: 'dual',
   activeUrl: 'https://wholefoods.amazon.com/cart',
   activeSpecialist: 'Carol Ann (Executive Orchestrator)',
@@ -193,9 +204,12 @@ const serverState: CompanionServerState = {
     },
   ],
   splitPipeline: synthesizeSplitPipeline('hand-stitched leather belt', 'Playwright Sandboxed Stream'),
-};
+});
 
-function buildRecommendationsForQuery(queryText: string): ProductRecommendation[] {
+function buildRecommendationsForQuery(
+  queryText: string,
+  current: ProductRecommendation[],
+): ProductRecommendation[] {
   const lower = queryText.toLowerCase();
   if (lower.includes('whey') || lower.includes('protein') || lower.includes('gym') || lower.includes('supplement')) {
     return [
@@ -291,14 +305,32 @@ function buildRecommendationsForQuery(queryText: string): ProductRecommendation[
     ];
   }
 
-  return serverState.top3Recommendations;
+  return current;
 }
 
 export function attachCompanionWebSocket(server: HttpServer) {
-  const wss = new WebSocketServer({ noServer: true });
-  const peers = new Map<WebSocket, ConnectedPeer>();
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
+  const rooms = new Map<string, CompanionRoom>();
 
-  const getPresenceSummary = () => {
+  const joinRoom = (uid: string): CompanionRoom => {
+    let room = rooms.get(uid);
+    if (!room) {
+      room = { state: createInitialState(), peers: new Map(), processedEventIds: new Set() };
+      rooms.set(uid, room);
+    }
+    clearTimeout(room.expiry);
+    return room;
+  };
+
+  const leaveRoom = (uid: string, room: CompanionRoom) => {
+    if (room.peers.size > 0) return;
+    clearTimeout(room.expiry);
+    // Keep state briefly so a phone that drops signal can pick up where it was.
+    room.expiry = setTimeout(() => rooms.delete(uid), ROOM_IDLE_MS);
+    room.expiry.unref();
+  };
+
+  const presenceOf = ({ peers }: CompanionRoom) => {
     let phoneClients = 0;
     let desktopClients = 0;
     peers.forEach((p) => {
@@ -312,13 +344,13 @@ export function attachCompanionWebSocket(server: HttpServer) {
     };
   };
 
-  const broadcast = (message: Record<string, unknown>, excludeWs?: WebSocket) => {
+  const broadcastTo = (room: CompanionRoom, message: Record<string, unknown>, excludeWs?: WebSocket) => {
     const payload = JSON.stringify({
       ...message,
-      presence: getPresenceSummary(),
+      presence: presenceOf(room),
       timestamp: new Date().toISOString(),
     });
-    peers.forEach((peer, ws) => {
+    room.peers.forEach((_peer, ws) => {
       if (ws !== excludeWs && ws.readyState === WebSocket.OPEN) {
         try {
           ws.send(payload);
@@ -349,34 +381,64 @@ export function attachCompanionWebSocket(server: HttpServer) {
     const clientId = url.searchParams.get('clientId') || `peer_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const agentId = url.searchParams.get('agentId') || 'carol-anchor';
 
-    peers.set(ws, { clientId, deviceRole, agentId, ws });
+    let session: { uid: string; room: CompanionRoom } | null = null;
+    let authStarted = false;
+    let tokenExpiry: NodeJS.Timeout | undefined;
+    const authTimeout = setTimeout(() => ws.close(4401, 'unauthorized'), AUTH_TIMEOUT_MS);
 
-    // 1. Send initial authoritative state to newly connected client
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(
-        JSON.stringify({
-          type: 'companion:init',
-          state: serverState,
-          presence: getPresenceSummary(),
-          clientId,
-          timestamp: new Date().toISOString(),
-        })
-      );
-    }
+    // The token arrives as the first message, not in the URL, so it stays out of access logs.
+    const authenticate = async (msg: Record<string, unknown>) => {
+      if (authStarted) return;
+      authStarted = true;
+      try {
+        const auth = getAdminBackend()?.auth;
+        if (msg.type !== 'companion:auth' || typeof msg.token !== 'string' || !auth) {
+          throw new Error('unauthorized');
+        }
+        const { uid, exp } = await auth.verifyIdToken(msg.token);
+        clearTimeout(authTimeout);
+        if (ws.readyState !== WebSocket.OPEN) return;
 
-    // 2. Broadcast updated presence to all other peers
-    broadcast({
-      type: 'companion:presence',
-      clientId,
-      deviceRole,
-      agentId,
-    });
+        // The client reconnects with a fresh token when this one runs out.
+        tokenExpiry = setTimeout(() => ws.close(4401, 'token expired'), Math.max(0, exp * 1000 - Date.now()));
+        const room = joinRoom(uid);
+        room.peers.set(ws, { clientId, deviceRole, agentId, ws });
+        session = { uid, room };
+
+        ws.send(
+          JSON.stringify({
+            type: 'companion:init',
+            state: room.state,
+            presence: presenceOf(room),
+            clientId,
+            timestamp: new Date().toISOString(),
+          })
+        );
+        broadcastTo(room, { type: 'companion:presence', clientId, deviceRole, agentId });
+      } catch {
+        clearTimeout(authTimeout);
+        ws.close(4401, 'unauthorized');
+      }
+    };
+
+    // Without a listener, an oversized or malformed frame would crash the server.
+    ws.on('error', (err) => console.warn('[CompanionWS] Socket error:', err.message));
 
     ws.on('message', (raw) => {
       try {
         const msg = JSON.parse(raw.toString()) as Record<string, unknown>;
+        if (!session) {
+          void authenticate(msg);
+          return;
+        }
+        const { room } = session;
+        const { peers, state: serverState } = room;
+        const getPresenceSummary = () => presenceOf(room);
+        const broadcast = (message: Record<string, unknown>, excludeWs?: WebSocket) =>
+          broadcastTo(room, message, excludeWs);
+
         const eventId = typeof msg.eventId === 'string' ? msg.eventId : undefined;
-        if (rememberEventId(eventId)) {
+        if (rememberEventId(room.processedEventIds, eventId)) {
           return; // Idempotent guard
         }
 
@@ -449,7 +511,7 @@ export function attachCompanionWebSocket(server: HttpServer) {
           serverState.headlessRuns = [newRun, ...serverState.headlessRuns.slice(0, 14)];
 
           // Update Top-3 recommendations if relevant
-          serverState.top3Recommendations = buildRecommendationsForQuery(text);
+          serverState.top3Recommendations = buildRecommendationsForQuery(text, serverState.top3Recommendations);
 
           // Create an approval card for remote phone sign-off
           const newApproval: CompanionApprovalCard = {
@@ -713,16 +775,21 @@ export function attachCompanionWebSocket(server: HttpServer) {
     });
 
     ws.on('close', () => {
-      const peer = peers.get(ws);
-      peers.delete(ws);
+      clearTimeout(authTimeout);
+      clearTimeout(tokenExpiry);
+      if (!session) return;
+      const { uid, room } = session;
+      const peer = room.peers.get(ws);
+      room.peers.delete(ws);
       if (peer) {
-        broadcast({
+        broadcastTo(room, {
           type: 'companion:presence',
           clientId: peer.clientId,
           deviceRole: peer.deviceRole,
           disconnected: true,
         });
       }
+      leaveRoom(uid, room);
     });
   });
 }

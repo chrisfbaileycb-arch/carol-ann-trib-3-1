@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { GoogleGenAI } from '@google/genai';
 import {
   PanelLeftClose, PanelLeft, PanelRightClose, PanelRight,
   Sparkles, X, Plus, MessageSquare, Cpu, Trophy, Shield, Users, Palette,
@@ -286,7 +285,7 @@ export const WorkspaceChat: React.FC<WorkspaceChatProps> = ({
         title: action.form_payload.title,
         items: action.form_payload.items ?? [],
         scheduled_time: action.form_payload.target_time,
-        status: 'executed',
+        status: 'draft',
         target: action.action_name.toLowerCase().includes('whole foods')
           ? 'whole-foods'
           : action.action_name.toLowerCase().includes('amazon')
@@ -308,9 +307,9 @@ export const WorkspaceChat: React.FC<WorkspaceChatProps> = ({
     } else if (action.category === 'calendar_booking') {
       handleAddErrand({
         title: `Calendar: ${action.form_payload.title}`,
-        items: action.form_payload.items ?? ['Confirmed buffer time', 'Location verified'],
+        items: action.form_payload.items ?? ['Draft only: no calendar was contacted'],
         scheduled_time: action.form_payload.target_time,
-        status: 'executed',
+        status: 'draft',
         target: 'custom',
       });
     }
@@ -350,28 +349,7 @@ export const WorkspaceChat: React.FC<WorkspaceChatProps> = ({
     setMessages((prev) => [...prev, userMsg]);
     setIsProcessing(true);
 
-    // 1. Verify Gemini API Key configuration
-    const apiKey =
-      (typeof process !== 'undefined' && process.env?.GEMINI_API_KEY) ||
-      (import.meta.env ? (import.meta.env.VITE_GEMINI_API_KEY as string | undefined) : undefined) ||
-      '';
-
-    if (!apiKey) {
-      const assistantMsg: ConversationMessage = {
-        id: uid('msg_a'),
-        domain: 'core',
-        role: 'assistant',
-        content:
-          'Gemini API key is missing from environment variables (process.env.GEMINI_API_KEY). Please set GEMINI_API_KEY in your environment to enable active AI chat.',
-        timestamp: new Date().toISOString(),
-        agentId,
-      };
-      setMessages((prev) => [...prev, assistantMsg]);
-      setIsProcessing(false);
-      return;
-    }
-
-    // 2. Build system instruction for selected sub-agent & inject active workspace context
+    // Build system instruction for selected sub-agent & inject active workspace context
     const agentExec = getAgentExecutionProfile(agentId);
     const partitionInfo = partitionMemoriesForAgent(agentId, memories);
     const basePersona = buildAgentSystemPersona(agentId, profile, memories);
@@ -438,55 +416,10 @@ Operating Directives:
     try {
       let accumulated = '';
 
-      // Build conversation contents for Gemini
-      const contents: Array<{ role: string; parts: Array<{ text: string }> }> = [];
-      for (const h of messages.slice(-10)) {
-        if (h.role === 'user' || h.role === 'assistant') {
-          contents.push({
-            role: h.role === 'assistant' ? 'model' : 'user',
-            parts: [{ text: h.content }],
-          });
-        }
-      }
-      contents.push({ role: 'user', parts: [{ text: content }] });
-
-      // Call GoogleGenAI (@google/genai) using model gemini-2.5-flash
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      });
-
       const perfCallId = `call_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       performanceTracker.startAgentCall(perfCallId, agentId, agentExec.name, 'Agent Response Generation');
 
       try {
-        const responseStream = await ai.models.generateContentStream({
-          model: 'gemini-2.5-flash',
-          contents,
-          config: {
-            systemInstruction,
-          },
-        });
-
-        let isFirst = true;
-        for await (const chunk of responseStream) {
-          if (isFirst) {
-            performanceTracker.recordTtft(perfCallId);
-            isFirst = false;
-          }
-          const chunkText = chunk.text || '';
-          accumulated += chunkText;
-          setMessages((prev) =>
-            prev.map((m) => (m.id === assistantMsgId ? { ...m, content: accumulated } : m))
-          );
-        }
-        performanceTracker.endAgentCall(perfCallId, { success: true });
-      } catch (streamErr) {
-        console.warn('Direct stream encounter, falling back to server inference route:', streamErr);
         const currentInstalledIds = loadInstalledPluginIds();
         const res = await apiFetch('/api/gemini/chat', {
           method: 'POST',
@@ -520,8 +453,8 @@ Operating Directives:
         });
 
         if (!res.ok) {
-          performanceTracker.endAgentCall(perfCallId, { success: false, error: `Inference failed (${res.status})` });
-          throw new Error(`Inference request failed with code ${res.status}`);
+          const failure = await res.json().catch(() => ({}));
+          throw new Error(failure.error || `Inference request failed with code ${res.status}`);
         }
 
         const data = await res.json();
@@ -539,6 +472,12 @@ Operating Directives:
             handleExecuteToolAction(data.toolCall);
           }
         }
+      } catch (inferenceErr) {
+        performanceTracker.endAgentCall(perfCallId, {
+          success: false,
+          error: inferenceErr instanceof Error ? inferenceErr.message : 'Inference failed',
+        });
+        throw inferenceErr;
       }
 
       if (!accumulated) {
@@ -556,7 +495,7 @@ Operating Directives:
           m.id === assistantMsgId
             ? {
                 ...m,
-                content: `Unable to complete request with Gemini: ${errMsg}. Please verify your connection and GEMINI_API_KEY configuration.`,
+                content: `I couldn't reply just now. ${errMsg}`,
               }
             : m
         )

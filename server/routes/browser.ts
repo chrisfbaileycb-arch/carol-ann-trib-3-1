@@ -1,29 +1,8 @@
 import type { Express } from 'express';
-import net from 'node:net';
 import { chromium } from 'playwright';
 import { requireFirebaseAuth, verifyAppCheck } from '../middleware/auth.ts';
-import { assertUrlSafe, createHostAllowCheck, SsrfError } from '../lib/ssrfGuard.ts';
-
-/**
- * Pin Chromium's DNS resolution for the guarded top-level hostname to the IP
- * addresses the SSRF guard already vetted. Without this, Chromium would
- * resolve the hostname independently and a DNS-rebinding record (public IP to
- * the guard, restricted IP to Chromium) or a short-TTL flip could bypass the
- * guard. The URL, Host header, and TLS SNI are unchanged — only resolution is
- * remapped — so HTTPS certificate validation still works.
- *
- * Known residual: this pins only the attacker-controlled top-level URL.
- * Subresource hosts a page loads (<img>, fetch, etc.) are still re-resolved
- * by Chromium and screened (not pinned) by the route interception below.
- * Fully closing that needs per-host pinning of every subresource
- * (fetch-and-fulfill in the route handler, or a controlled forward proxy) —
- * tracked as follow-up work, not claimed as solved here.
- */
-function buildPinnedLaunchArgs(hostname: string, addresses: string[]): string[] {
-  const pinned = addresses.find((a) => net.isIP(a) === 4) ?? addresses[0];
-  const pinRepl = net.isIP(pinned) === 6 ? `[${pinned}]` : pinned;
-  return [`--host-resolver-rules=MAP ${hostname} ${pinRepl}`];
-}
+import { blockRestrictedHosts, buildPinnedLaunchArgs } from '../lib/guardedBrowser.ts';
+import { assertUrlSafe, SsrfError } from '../lib/ssrfGuard.ts';
 
 export function registerBrowserRoutes(app: Express) {
 // Browser automation: run a navigation / DOM task.
@@ -48,23 +27,11 @@ app.post('/api/browser/run', requireFirebaseAuth, verifyAppCheck, async (req, re
       .json({ error: err instanceof Error ? err.message : 'URL rejected.' });
   }
 
-  const isHostAllowed = createHostAllowCheck();
   let browser;
   try {
     browser = await chromium.launch({ headless: true, args: launchArgs });
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    await context.route('**/*', async (route) => {
-      try {
-        const target = new URL(route.request().url());
-        if (await isHostAllowed(target.hostname)) {
-          await route.continue();
-        } else {
-          await route.abort('blockedbyclient');
-        }
-      } catch {
-        await route.abort('blockedbyclient');
-      }
-    });
+    await blockRestrictedHosts(context);
     const page = await context.newPage();
     await page.goto(safeUrl, { waitUntil: 'networkidle', timeout: 30000 });
 
@@ -123,23 +90,11 @@ app.post('/api/browser/screenshot', requireFirebaseAuth, verifyAppCheck, async (
       .json({ error: err instanceof Error ? err.message : 'URL rejected.' });
   }
 
-  const isHostAllowed = createHostAllowCheck();
   let browser;
   try {
     browser = await chromium.launch({ headless: true, args: launchArgs });
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    await context.route('**/*', async (route) => {
-      try {
-        const target = new URL(route.request().url());
-        if (await isHostAllowed(target.hostname)) {
-          await route.continue();
-        } else {
-          await route.abort('blockedbyclient');
-        }
-      } catch {
-        await route.abort('blockedbyclient');
-      }
-    });
+    await blockRestrictedHosts(context);
     const page = await context.newPage();
     await page.goto(safeUrl, { waitUntil: 'networkidle', timeout: 30000 });
 

@@ -150,8 +150,8 @@ const AgentChat: React.FC<{
           history: next.slice(-8).map((m) => ({ role: m.role, content: m.content })),
         }),
       });
-      if (!res.ok) throw new Error('The agent runner returned an error.');
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'The agent runner returned an error.');
       const reply = String(data?.reply ?? '').trim();
       if (!reply) throw new Error('The agent runner returned nothing. Try again in a moment.');
       const updatedThread = appendThread(agent.id, 'assistant', reply);

@@ -1,4 +1,7 @@
 // Sovereign Execution Bridge & Real-Time WebSocket Companion Mode Protocol
+import { onAuthStateChanged } from 'firebase/auth';
+import { apiFetch } from './apiClient';
+import { auth, getFirebaseAuthToken } from './firebase';
 import { performanceTracker } from './performanceTracker';
 import {
   synthesizeSplitPipeline,
@@ -281,6 +284,7 @@ class SovereignBridgeEngine {
 
   private ws: WebSocket | null = null;
   private wsConnected = false;
+  private authUid: string | null = null;
   private wsLatencyMs = 14;
   private presence: CompanionPresence = { phoneClients: 1, desktopClients: 1, totalClients: 2 };
   private deviceRole: 'phone' | 'desktop' = 'desktop';
@@ -321,28 +325,59 @@ class SovereignBridgeEngine {
         }
       });
 
-      this.connectWebSocket();
+      onAuthStateChanged(auth, (user) => this.handleAccountChange(user?.uid ?? null));
     }
   }
 
+  /** The companion channel belongs to one account, so switching accounts starts it over. */
+  private handleAccountChange(uid: string | null) {
+    if (uid === this.authUid) return;
+    const hadAccount = this.authUid !== null;
+    this.authUid = uid;
+    this.disconnectWebSocket();
+    if (hadAccount) {
+      this.voiceStream = [];
+      this.approvalCards = [];
+      this.headlessRuns = [];
+      this.cartItems = [];
+      this.customIndexedMerchants = [];
+      this.logs = [];
+    }
+    this.notifyCompanionListeners();
+    this.connectWebSocket();
+  }
+
+  private disconnectWebSocket() {
+    const socket = this.ws;
+    this.ws = null;
+    this.wsConnected = false;
+    if (this.reconnectTimer) window.clearTimeout(this.reconnectTimer);
+    if (this.pingTimer) window.clearInterval(this.pingTimer);
+    this.reconnectTimer = null;
+    this.pingTimer = null;
+    socket?.close();
+  }
+
   private connectWebSocket() {
-    if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
+    if (typeof window === 'undefined' || typeof WebSocket === 'undefined' || !this.authUid) return;
     try {
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${proto}//${window.location.host}/api/ws/companion?role=${this.deviceRole}&clientId=${this.clientId}`;
       const socket = new WebSocket(wsUrl);
       this.ws = socket;
 
-      socket.onopen = () => {
-        this.wsConnected = true;
-        this.notifyCompanionListeners();
-        if (this.pingTimer) window.clearInterval(this.pingTimer);
-        this.pingTimer = window.setInterval(() => {
-          this.sendWs({ type: 'companion:ping', clientTs: Date.now() });
-        }, 12000);
+      socket.onopen = async () => {
+        const token = await getFirebaseAuthToken();
+        if (this.ws !== socket) return;
+        if (!token) {
+          socket.close();
+          return;
+        }
+        socket.send(JSON.stringify({ type: 'companion:auth', token }));
       };
 
       socket.onmessage = (ev) => {
+        if (this.ws !== socket) return;
         try {
           const msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
           if (msg.presence && typeof msg.presence === 'object') {
@@ -356,6 +391,12 @@ class SovereignBridgeEngine {
           }
 
           if (msg.type === 'companion:init' && msg.state && typeof msg.state === 'object') {
+            // The server only sends this once it has accepted the sign-in.
+            this.wsConnected = true;
+            if (this.pingTimer) window.clearInterval(this.pingTimer);
+            this.pingTimer = window.setInterval(() => {
+              this.sendWs({ type: 'companion:ping', clientTs: Date.now() });
+            }, 12000);
             this.applyServerState(msg.state as Record<string, unknown>);
             return;
           }
@@ -389,6 +430,7 @@ class SovereignBridgeEngine {
       };
 
       socket.onclose = () => {
+        if (this.ws !== socket) return;
         this.wsConnected = false;
         this.notifyCompanionListeners();
         if (this.pingTimer) {
@@ -400,6 +442,7 @@ class SovereignBridgeEngine {
       };
 
       socket.onerror = () => {
+        if (this.ws !== socket) return;
         this.wsConnected = false;
       };
     } catch {
@@ -429,7 +472,7 @@ class SovereignBridgeEngine {
   }
 
   private sendWs(data: Record<string, unknown>) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (this.ws && this.wsConnected && this.ws.readyState === WebSocket.OPEN) {
       try {
         this.ws.send(JSON.stringify(data));
       } catch {
@@ -911,7 +954,7 @@ class SovereignBridgeEngine {
 
     // Fire and forget server API proxy dispatch for backend logging
     if (typeof window !== 'undefined' && window.fetch) {
-      fetch('/api/bridge/dispatch', {
+      apiFetch('/api/bridge/dispatch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, url, items, source, agentId, agentName, executionHost: this.executionHost }),
